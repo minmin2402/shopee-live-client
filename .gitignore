@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.spec
+live_client_data/
+_pyinstaller_work/
+.env
+*.log

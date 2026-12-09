@@ -1,0 +1,777 @@
+let appState = null;
+let lastLogSeq = 0;
+let selectedIds = new Set();
+let accFilter = 'all';
+let ctxTargetId = null;
+let configHydrated = false;
+
+async function apiCall(path, method = 'GET', body = null) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body !== null) opts.body = JSON.stringify(body);
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtNum(n) {
+  if (n === null || n === undefined || n === '') return '—';
+  return Number(n).toLocaleString('vi-VN');
+}
+
+function fmtDelta(n) {
+  const v = Number(n || 0);
+  if (v > 0) return { txt: `+${v.toLocaleString('vi-VN')}`, cls: 'metric-delta pos mono' };
+  if (v < 0) return { txt: v.toLocaleString('vi-VN'), cls: 'metric-delta neg mono' };
+  return { txt: '+0', cls: 'metric-delta zero mono' };
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll('.nav-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-view').forEach(sec => {
+    sec.classList.toggle('active', sec.id === `tab-${tabName}`);
+  });
+}
+
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add('open');
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove('open');
+}
+
+function hydrateInputsOnce(cfg) {
+  if (!cfg) return;
+  document.getElementById('inp-country').value = cfg.country || 'VN';
+  document.getElementById('inp-live-target').value = cfg.liveTarget || '';
+  document.getElementById('inp-concurrency').value = cfg.concurrency || 5;
+  document.getElementById('inp-watch-sec').value = cfg.watchSeconds || 20;
+  document.getElementById('inp-guest-count').value = cfg.guestCount || 10;
+  document.getElementById('sel-mon-interval').value = String(cfg.monitorIntervalSec || 10);
+
+  document.getElementById('cfg-api-key').value = cfg.apiKey || '';
+  document.getElementById('cfg-signer-url').value = cfg.signerUrl || 'https://vip-sign.minmintool.site';
+  document.getElementById('cfg-proxy-mode').value = cfg.proxyMode || 'per_account';
+  document.getElementById('cfg-acc-per-proxy').value = cfg.accountsPerProxy || 3;
+  document.getElementById('cfg-proxy-pool').value = (cfg.proxyPool || []).join('\n');
+  document.getElementById('cfg-monitor-proxy').value = cfg.monitorProxy || '';
+
+  document.getElementById('flag-simulate-wait').checked = cfg.simulateWait !== false;
+  document.getElementById('flag-connect-ws').checked = cfg.connectWs !== false;
+  document.getElementById('flag-pull-stream').checked = cfg.pullStream !== false;
+  document.getElementById('flag-report-hb').checked = cfg.reportHeartbeat !== false;
+  document.getElementById('flag-send-exit').checked = cfg.sendExit !== false;
+  document.getElementById('flag-bypass-stream').checked = cfg.bypassStreamProxy !== false;
+  document.getElementById('flag-stream-lite').checked = cfg.streamLiteMode !== false;
+  document.getElementById('flag-send-like').checked = Boolean(cfg.sendLike);
+
+  syncPresetAndChipsUI(cfg);
+}
+
+function syncPresetAndChipsUI(cfg) {
+  const th = Number(cfg.concurrency || 5);
+  document.querySelectorAll('.num-chip').forEach(c => {
+    c.classList.toggle('active', Number(c.dataset.threads) === th);
+  });
+  const rm = cfg.runMode || 'single_pass';
+  document.querySelectorAll('[data-runmode]').forEach(b => {
+    b.classList.toggle('active', b.dataset.runmode === rm);
+  });
+  document.getElementById('guest-count-wrap').style.display = rm === 'guest_batch' ? 'inline-flex' : 'none';
+
+  const preset = cfg.presetCode || 'safe_20s';
+  document.querySelectorAll('.preset-card').forEach(p => {
+    p.classList.toggle('active', p.dataset.preset === preset);
+  });
+}
+
+function applyStateSnapshot(snap, incrementalLogs = false) {
+  appState = snap;
+  if (!configHydrated) {
+    hydrateInputsOnce(snap.config);
+    configHydrated = true;
+  }
+
+  document.getElementById('hdr-sdk-ver').textContent = `minsign_sdk.dll ${snap.sdkVersion || 'v2.3.0'}`;
+  document.getElementById('nav-acc-count').textContent = snap.summary.totalAccounts;
+
+  // Header Key badge
+  const hasKey = Boolean((snap.config.apiKey || '').trim());
+  const keyDot = document.getElementById('hdr-key-dot');
+  const keyLbl = document.getElementById('hdr-key-label');
+  if (!hasKey) {
+    keyDot.className = 'dot-indicator warn';
+    keyLbl.textContent = 'Chưa nhập X-API-Key';
+  } else if (snap.keyInfo) {
+    keyDot.className = 'dot-indicator ok';
+    const bal = snap.keyInfo.balanceVnd ?? snap.keyInfo.remainingQuota ?? snap.keyInfo.remaining;
+    keyLbl.textContent = bal !== undefined ? `Key OK · Số dư: ${fmtNum(bal)}` : 'X-API-Key Hợp Lệ';
+  } else {
+    keyDot.className = 'dot-indicator ok';
+    const k = snap.config.apiKey;
+    keyLbl.textContent = `Key: ${k.slice(0, 10)}...`;
+  }
+
+  // Run / Pause / Stop buttons
+  const runBtn = document.getElementById('btn-run-toggle');
+  const runLbl = runBtn.querySelector('.btn-label');
+  const stopBtn = document.getElementById('btn-run-stop');
+  if (!snap.summary.isRunning) {
+    runBtn.className = 'btn btn-primary';
+    runLbl.textContent = 'Bắt Đầu Chạy';
+    stopBtn.disabled = true;
+  } else if (snap.summary.isPaused) {
+    runBtn.className = 'btn btn-primary is-paused';
+    runLbl.textContent = 'Tiếp Tục Chạy';
+    stopBtn.disabled = false;
+  } else {
+    runBtn.className = 'btn btn-primary is-running';
+    runLbl.textContent = `Tạm Dừng (${snap.summary.activeHolders} WS)`;
+    stopBtn.disabled = false;
+  }
+
+  // Proxy banner
+  const pMode = snap.config.proxyMode || 'per_account';
+  const nPer = snap.config.accountsPerProxy || 3;
+  const pModeMap = {
+    per_account: '1 Acc : 1 Proxy riêng',
+    group_n: `${nPer} dòng Acc : 1 Proxy`,
+    shared_pool: `Kho Proxy xoay (${(snap.config.proxyPool || []).length} dòng)`,
+    direct: 'Mạng trực tiếp (Không Proxy)'
+  };
+  document.getElementById('st-proxy-mode-label').textContent = `Proxy: ${pModeMap[pMode] || pMode}`;
+  const pBadge = document.getElementById('proxy-banner-badge');
+  if (pMode === 'direct') {
+    pBadge.className = 'badge badge-amber';
+    pBadge.textContent = 'MẠNG TRỰC TIẾP';
+  } else {
+    pBadge.className = 'badge badge-emerald';
+    pBadge.textContent = snap.config.bypassStreamProxy ? 'ĐANG BẬT · SPLIT-TUNNEL' : 'QUA PROXY TOÀN BỘ';
+  }
+
+  // Summary counts
+  document.getElementById('st-total-acc').textContent = snap.summary.totalAccounts;
+  document.getElementById('st-ready-acc').textContent = snap.summary.readyAccounts;
+  document.getElementById('st-alive-acc').textContent = snap.summary.aliveVerified;
+  document.getElementById('st-weak-acc').textContent = snap.summary.weakOrDeadAccounts;
+
+  // Monitor toggle & metrics
+  const monOn = Boolean(snap.liveMonitor.isMonitoring);
+  document.getElementById('seg-mon-on').classList.toggle('active', monOn);
+  document.getElementById('seg-mon-off').classList.toggle('active', !monOn);
+
+  renderLiveMetrics(snap);
+  renderAccountTables();
+  renderLogs(snap.logs || [], !incrementalLogs);
+
+  if (snap.lastLogSeq) lastLogSeq = snap.lastLogSeq;
+
+  const stLeft = document.getElementById('status-left');
+  if (snap.summary.isRunning) {
+    stLeft.textContent = `Đang thực thi phiên Live · ${snap.summary.activeHolders} kết nối WS đang giữ · Thành công: ${snap.summary.successRuns}`;
+  } else if (monOn) {
+    stLeft.textContent = `Đang tự động theo dõi chỉ số phòng Live mỗi ${snap.config.monitorIntervalSec}s`;
+  } else {
+    stLeft.textContent = 'Sẵn sàng thực thi · Mọi yêu cầu ký thông qua X-API-Key trên vip-sign.minmintool.site';
+  }
+}
+
+function renderLiveMetrics(snap) {
+  const latest = snap.liveMonitor?.latest;
+  const strip = document.getElementById('room-info-strip');
+
+  document.getElementById('m-ws-ccu').textContent = fmtNum(Math.max(snap.summary.highestWsCcu || 0, latest?.maxWsCcu || 0));
+  document.getElementById('m-active-holders').textContent = `${snap.summary.activeHolders || 0} đang giữ`;
+
+  const okRuns = snap.summary.successRuns || 0;
+  const fbRuns = snap.summary.fallbackUid0Runs || 0;
+  const realUidRuns = Math.max(0, okRuns - fbRuns);
+  document.getElementById('m-run-ok').textContent = fmtNum(okRuns);
+  document.getElementById('m-run-uid-real').textContent = fmtNum(realUidRuns);
+  document.getElementById('m-run-uid0').textContent = fmtNum(fbRuns);
+  document.getElementById('m-run-fail').textContent = fmtNum(snap.summary.failedRuns || 0);
+
+  if (!latest) {
+    strip.style.display = 'none';
+    return;
+  }
+
+  strip.style.display = 'flex';
+  const badge = document.getElementById('room-status-badge');
+  if (latest.isTerminate) {
+    badge.className = 'badge badge-danger';
+    badge.textContent = 'ĐÃ KẾT THÚC';
+  } else {
+    badge.className = 'badge badge-emerald';
+    badge.textContent = 'ĐANG PHÁT LIVE';
+  }
+  document.getElementById('room-nickname').textContent = latest.nickname || 'Shopee Live';
+  document.getElementById('room-sid').textContent = latest.sessionId || '—';
+  document.getElementById('room-title').textContent = latest.title || '(Không có tiêu đề)';
+  document.getElementById('room-updated-at').textContent = latest.time || '—';
+
+  document.getElementById('m-viewer-cnt').textContent = fmtNum(latest.viewerCount);
+  document.getElementById('m-member-cnt').textContent = fmtNum(latest.memberCnt);
+  document.getElementById('m-like-cnt').textContent = fmtNum(latest.likeCnt);
+
+  const dv = fmtDelta(latest.deltaViewer);
+  const dm = fmtDelta(latest.deltaMember);
+  const dl = fmtDelta(latest.deltaLike);
+
+  const elDv = document.getElementById('m-viewer-delta');
+  elDv.textContent = dv.txt; elDv.className = dv.cls;
+  const elDm = document.getElementById('m-member-delta');
+  elDm.textContent = dm.txt; elDm.className = dm.cls;
+  const elDl = document.getElementById('m-like-delta');
+  elDl.textContent = dl.txt; elDl.className = dl.cls;
+
+  renderSparkline(snap.liveMonitor.history || []);
+}
+
+function renderSparkline(history) {
+  document.getElementById('chart-points-lbl').textContent = `${history.length} mốc`;
+  const ccuLine = document.getElementById('spark-ccu-line');
+  const memLine = document.getElementById('spark-member-line');
+  if (!history.length) {
+    ccuLine.setAttribute('points', '');
+    memLine.setAttribute('points', '');
+    return;
+  }
+
+  const w = 360;
+  const h = 76;
+  const padY = 6;
+  const ccuVals = history.map(p => Math.max(Number(p.viewerCount || 0), Number(p.maxWsCcu || 0)));
+  const memVals = history.map(p => Number(p.memberCnt || 0));
+
+  const buildPts = (vals) => {
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = Math.max(1, maxV - minV);
+    return vals.map((v, idx) => {
+      const x = vals.length === 1 ? w / 2 : (idx / (vals.length - 1)) * w;
+      const y = padY + (1 - (v - minV) / span) * (h - padY * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+  };
+
+  ccuLine.setAttribute('points', buildPts(ccuVals));
+  memLine.setAttribute('points', buildPts(memVals));
+}
+
+function scoreBadgeHtml(acc) {
+  const sc = Number(acc.effectiveScore ?? acc.structureScore ?? 0);
+  const cls = (acc.readyForLiveUid && acc.healthState !== 'dead' && sc >= 75)
+    ? 'score-pill score-high mono'
+    : (acc.readyForLiveUid && acc.healthState !== 'dead' ? 'score-pill score-mid mono' : 'score-pill score-low mono');
+  return `<span class="${cls}" title="${esc(acc.fieldNote)}">${sc}/100</span>`;
+}
+
+function fieldsTagsHtml(acc) {
+  const okTags = (acc.presentFields || []).slice(0, 4).map(f => `<span class="field-tag ok mono">${esc(f)}</span>`).join('');
+  const missTags = (acc.missingFields || []).slice(0, 3).map(f => `<span class="field-tag miss mono">-${esc(f)}</span>`).join('');
+  return `<div><strong style="font-size:11px;color:var(--ms-text-sec);">${esc(acc.sourceType)}</strong></div><div style="margin-top:2px;">${okTags}${missTags}</div>`;
+}
+
+function runStatusBadgeHtml(acc) {
+  const st = acc.runState || 'idle';
+  if (st === 'running') return `<span class="badge badge-accent">${esc(acc.runSummary)}</span>`;
+  if (st === 'ok') return `<span class="badge badge-emerald">${esc(acc.runSummary)}</span>`;
+  if (st === 'fallback_guest') return `<span class="badge badge-amber">${esc(acc.runSummary)}</span>`;
+  if (st === 'failed') return `<span class="badge badge-danger">${esc(acc.runSummary)}</span>`;
+  return `<span style="color:var(--ms-muted);font-size:11.5px;">${esc(acc.runSummary || 'Chờ chạy')}</span>`;
+}
+
+function healthBadgeHtml(acc) {
+  const hs = acc.healthState || 'unchecked';
+  if (hs === 'alive') return `<span class="badge badge-emerald">${esc(acc.healthMessage)}</span>`;
+  if (hs === 'dead') return `<span class="badge badge-danger">${esc(acc.healthMessage)}</span>`;
+  if (hs === 'checking') return `<span class="badge badge-accent">Đang kiểm tra...</span>`;
+  if (hs === 'error') return `<span class="badge badge-amber" title="${esc(acc.healthMessage)}">Lỗi kiểm tra</span>`;
+  return `<span class="badge badge-neutral">Chưa check SDK</span>`;
+}
+
+function maskProxy(px) {
+  if (!px) return '<span style="color:var(--ms-faint);">Theo Kho / Trực tiếp</span>';
+  const s = String(px);
+  if (s.length <= 28) return `<span class="mono">${esc(s)}</span>`;
+  return `<span class="mono" title="${esc(s)}">${esc(s.slice(0, 26))}...</span>`;
+}
+
+function renderAccountTables() {
+  if (!appState) return;
+  const all = appState.accounts || [];
+  const q = (document.getElementById('inp-acc-search')?.value || '').trim().toLowerCase();
+
+  // Mini table (Tab 1)
+  const miniBody = document.getElementById('mini-acc-tbody');
+  if (!all.length) {
+    miniBody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--ms-muted);">Chưa có tài khoản Cookie nào. Bấm <strong>+ Thêm Cookie &amp; Proxy</strong> để nạp và chấm điểm tự động (hoặc chọn Chế độ Guest ở Bước 2).</td></tr>`;
+  } else {
+    miniBody.innerHTML = all.map((acc, i) => {
+      const checked = selectedIds.has(acc.id) ? 'checked' : '';
+      const nameStr = acc.username || acc.label || (acc.uid ? `UID ${acc.uid}` : `Acc #${i + 1}`);
+      return `<tr oncontextmenu="openCtxMenu(event, '${acc.id}')">
+        <td><input type="checkbox" ${checked} onchange="toggleSelectOne('${acc.id}', this.checked)"></td>
+        <td class="mono" style="color:var(--ms-muted);">${i + 1}</td>
+        <td>
+          <div style="font-weight:700;">${esc(nameStr)}</div>
+          <div class="mono" style="font-size:10.75px;color:var(--ms-muted);">${acc.uid ? 'UID: ' + esc(acc.uid) : 'Thiếu UID'}</div>
+        </td>
+        <td>${fieldsTagsHtml(acc)}</td>
+        <td>${scoreBadgeHtml(acc)}</td>
+        <td>${maskProxy(acc.proxy)}</td>
+        <td>${runStatusBadgeHtml(acc)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  // Full table (Tab 2)
+  const filtered = all.filter(acc => {
+    if (accFilter === 'ready' && !(acc.readyForLiveUid && acc.healthState !== 'dead')) return false;
+    if (accFilter === 'weak' && acc.readyForLiveUid) return false;
+    if (accFilter === 'dead' && acc.healthState !== 'dead') return false;
+    if (q) {
+      const hay = `${acc.label} ${acc.username} ${acc.uid} ${acc.proxy} ${acc.sourceType} ${acc.scoreGrade}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const fullBody = document.getElementById('full-acc-tbody');
+  if (!filtered.length) {
+    fullBody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:34px;color:var(--ms-muted);">Không có tài khoản nào khớp bộ lọc hiện tại.</td></tr>`;
+  } else {
+    fullBody.innerHTML = filtered.map((acc, i) => {
+      const checked = selectedIds.has(acc.id) ? 'checked' : '';
+      const enChecked = acc.enabled ? 'checked' : '';
+      const nameStr = acc.username || acc.label || (acc.uid ? `UID ${acc.uid}` : `Acc #${i + 1}`);
+      return `<tr oncontextmenu="openCtxMenu(event, '${acc.id}')">
+        <td><input type="checkbox" ${checked} onchange="toggleSelectOne('${acc.id}', this.checked)"></td>
+        <td class="mono">${i + 1}</td>
+        <td><input type="checkbox" ${enChecked} onchange="toggleEnableAccount('${acc.id}', this.checked)"></td>
+        <td>
+          <div style="font-weight:700;">${esc(nameStr)}</div>
+          <div class="mono" style="font-size:10.75px;color:var(--ms-muted);">UID: ${esc(acc.uid || '—')}</div>
+        </td>
+        <td>${fieldsTagsHtml(acc)}</td>
+        <td>
+          ${scoreBadgeHtml(acc)}
+          <div style="font-size:10.75px;color:var(--ms-muted);margin-top:2px;">${esc(acc.scoreGrade)}</div>
+        </td>
+        <td>${healthBadgeHtml(acc)}</td>
+        <td>${maskProxy(acc.proxy)}</td>
+        <td>${runStatusBadgeHtml(acc)}</td>
+        <td>
+          <button type="button" class="btn btn-sm" onclick="openEditAccountModal('${acc.id}')">Chi tiết</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+}
+
+function renderLogs(logs, replaceAll = false) {
+  const box = document.getElementById('console-logs');
+  if (replaceAll) box.innerHTML = '';
+  if (!logs.length) return;
+
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const frag = document.createDocumentFragment();
+  logs.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'log-line';
+    const cls = item.level === 'ok' ? 'log-ok'
+              : (item.level === 'warn' ? 'log-warn'
+              : (item.level === 'error' ? 'log-error' : 'log-info'));
+    div.innerHTML = `<span class="log-ts">[${esc(item.time)}]</span><span class="${cls}">${esc(item.message)}</span>`;
+    frag.appendChild(div);
+  });
+  box.appendChild(frag);
+  while (box.childNodes.length > 350) {
+    box.removeChild(box.firstChild);
+  }
+  if (nearBottom || replaceAll) {
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+/* ================= USER ACTIONS ================= */
+async function saveQuickConfig(extra = {}) {
+  const payload = {
+    country: document.getElementById('inp-country').value,
+    liveTarget: document.getElementById('inp-live-target').value.trim(),
+    concurrency: Number(document.getElementById('inp-concurrency').value || 5),
+    watchSeconds: Number(document.getElementById('inp-watch-sec').value || 20),
+    guestCount: Number(document.getElementById('inp-guest-count').value || 10),
+    ...extra
+  };
+  const res = await apiCall('/api/config', 'POST', payload);
+  syncPresetAndChipsUI(res.data.config);
+  applyStateSnapshot(res.data, false);
+}
+
+function pickThreads(n) {
+  document.getElementById('inp-concurrency').value = n;
+  saveQuickConfig({ concurrency: n });
+}
+
+function setRunMode(mode) {
+  saveQuickConfig({ runMode: mode });
+}
+
+function applyPreset(code) {
+  const presets = {
+    safe_20s: { presetCode: 'safe_20s', watchSeconds: 20, simulateWait: true, sendExit: true, sendLike: false, bypassStreamProxy: true, runMode: 'single_pass' },
+    steady_35s: { presetCode: 'steady_35s', watchSeconds: 35, simulateWait: true, sendExit: true, sendLike: false, bypassStreamProxy: true, runMode: 'single_pass' },
+    hold_no_exit: { presetCode: 'hold_no_exit', watchSeconds: 60, simulateWait: true, sendExit: false, sendLike: false, bypassStreamProxy: true, runMode: 'single_pass' },
+    loop_ccu: { presetCode: 'loop_ccu', watchSeconds: 30, simulateWait: true, sendExit: false, sendLike: false, bypassStreamProxy: true, runMode: 'continuous_loop' },
+    with_likes: { presetCode: 'with_likes', watchSeconds: 25, simulateWait: true, sendExit: true, sendLike: true, bypassStreamProxy: true, runMode: 'single_pass' },
+    guest_fast: { presetCode: 'guest_fast', watchSeconds: 20, simulateWait: true, sendExit: true, sendLike: false, bypassStreamProxy: true, runMode: 'guest_batch' }
+  };
+  const p = presets[code] || presets.safe_20s;
+  document.getElementById('inp-watch-sec').value = p.watchSeconds;
+  document.getElementById('flag-simulate-wait').checked = p.simulateWait;
+  document.getElementById('flag-send-exit').checked = p.sendExit;
+  document.getElementById('flag-send-like').checked = p.sendLike;
+  document.getElementById('flag-bypass-stream').checked = p.bypassStreamProxy;
+  saveQuickConfig(p);
+}
+
+async function inspectLiveNow(resetBaseline = false) {
+  const btn = document.getElementById('btn-inspect-live');
+  btn.disabled = true;
+  try {
+    const target = document.getElementById('inp-live-target').value.trim();
+    const country = document.getElementById('inp-country').value;
+    const res = await apiCall('/api/live/inspect', 'POST', { liveTarget: target, country, resetBaseline });
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function toggleMonitor(enable) {
+  try {
+    const target = document.getElementById('inp-live-target').value.trim();
+    const intervalSec = Number(document.getElementById('sel-mon-interval').value || 10);
+    const res = await apiCall('/api/live/monitor', 'POST', { enable, liveTarget: target, intervalSec });
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function changeMonitorInterval(val) {
+  const sec = Number(val || 10);
+  await saveQuickConfig({ monitorIntervalSec: sec });
+}
+
+async function onToggleRun() {
+  try {
+    const payload = {
+      country: document.getElementById('inp-country').value,
+      liveTarget: document.getElementById('inp-live-target').value.trim(),
+      concurrency: Number(document.getElementById('inp-concurrency').value || 5),
+      watchSeconds: Number(document.getElementById('inp-watch-sec').value || 20),
+      guestCount: Number(document.getElementById('inp-guest-count').value || 10)
+    };
+    const res = await apiCall('/api/run/toggle', 'POST', payload);
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function onStopRun() {
+  const res = await apiCall('/api/run/stop', 'POST', {});
+  applyStateSnapshot(res.data, false);
+}
+
+function toggleKeyMask() {
+  const inp = document.getElementById('cfg-api-key');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+async function verifyApiKeyNow() {
+  const box = document.getElementById('key-check-result');
+  box.textContent = 'Đang kết nối máy chủ MinSign kiểm tra X-API-Key...';
+  try {
+    const apiKey = document.getElementById('cfg-api-key').value.trim();
+    const signerUrl = document.getElementById('cfg-signer-url').value.trim();
+    const res = await apiCall('/api/key/check', 'POST', { apiKey, signerUrl });
+    box.innerHTML = `<strong style="color:var(--ms-emerald);">Xác thực thành công:</strong> <span class="mono">${esc(JSON.stringify(res.keyInfo))}</span>`;
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    box.innerHTML = `<strong style="color:var(--ms-danger);">Lỗi xác thực Key:</strong> ${esc(err.message)}`;
+  }
+}
+
+async function saveFlagsConfig() {
+  const res = await apiCall('/api/config', 'POST', {
+    simulateWait: document.getElementById('flag-simulate-wait').checked,
+    connectWs: document.getElementById('flag-connect-ws').checked,
+    pullStream: document.getElementById('flag-pull-stream').checked,
+    reportHeartbeat: document.getElementById('flag-report-hb').checked,
+    sendExit: document.getElementById('flag-send-exit').checked,
+    bypassStreamProxy: document.getElementById('flag-bypass-stream').checked,
+    streamLiteMode: document.getElementById('flag-stream-lite').checked,
+    sendLike: document.getElementById('flag-send-like').checked,
+    presetCode: 'custom'
+  });
+  syncPresetAndChipsUI(res.data.config);
+  applyStateSnapshot(res.data, false);
+}
+
+async function saveProxyPoolSettings(notify = false) {
+  const res = await apiCall('/api/config', 'POST', {
+    proxyMode: document.getElementById('cfg-proxy-mode').value,
+    accountsPerProxy: Number(document.getElementById('cfg-acc-per-proxy').value || 3),
+    proxyPoolText: document.getElementById('cfg-proxy-pool').value,
+    monitorProxy: document.getElementById('cfg-monitor-proxy').value.trim()
+  });
+  applyStateSnapshot(res.data, false);
+  if (notify) alert('Đã lưu cấu hình Kho Proxy.');
+}
+
+async function applyPoolToAllAccounts() {
+  const res = await apiCall('/api/accounts/assign-proxy', 'POST', {
+    ids: [],
+    proxyMode: document.getElementById('cfg-proxy-mode').value,
+    accountsPerProxy: Number(document.getElementById('cfg-acc-per-proxy').value || 3),
+    proxiesText: document.getElementById('cfg-proxy-pool').value
+  });
+  applyStateSnapshot(res.data, false);
+}
+
+/* ================= ACCOUNT MANAGEMENT & MODALS ================= */
+function openImportModal() {
+  if (appState?.config) {
+    document.getElementById('imp-proxy-mode').value = appState.config.proxyMode || 'per_account';
+    document.getElementById('imp-acc-per-proxy').value = appState.config.accountsPerProxy || 3;
+  }
+  toggleImpNBox();
+  openModal('modal-import');
+}
+
+function toggleImpNBox() {
+  const mode = document.getElementById('imp-proxy-mode').value;
+  document.getElementById('imp-n-wrap').style.opacity = mode === 'group_n' ? '1' : '0.45';
+}
+
+async function submitImportAccounts() {
+  const accountsText = document.getElementById('imp-cookies-text').value;
+  if (!accountsText.trim()) {
+    alert('Vui lòng dán ít nhất 1 dòng Cookie.');
+    return;
+  }
+  try {
+    const res = await apiCall('/api/accounts/import', 'POST', {
+      accountsText,
+      proxiesText: document.getElementById('imp-proxies-text').value,
+      proxyMode: document.getElementById('imp-proxy-mode').value,
+      accountsPerProxy: Number(document.getElementById('imp-acc-per-proxy').value || 3),
+      replaceExisting: document.getElementById('imp-replace').checked
+    });
+    document.getElementById('imp-cookies-text').value = '';
+    closeModal('modal-import');
+    hydrateInputsOnce(res.data.config);
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function openAssignProxyModal() {
+  const selCnt = selectedIds.size;
+  document.getElementById('assign-target-hint').textContent = selCnt > 0
+    ? `Đang chọn ${selCnt} tài khoản để gán Proxy (bỏ chọn nếu muốn áp dụng toàn bộ).`
+    : 'Áp dụng phân bổ Proxy cho toàn bộ tài khoản trong danh sách.';
+  if (appState?.config) {
+    document.getElementById('asg-proxy-mode').value = appState.config.proxyMode === 'group_n' ? 'group_n' : 'per_account';
+    document.getElementById('asg-acc-per-proxy').value = appState.config.accountsPerProxy || 3;
+    document.getElementById('asg-proxies-text').value = (appState.config.proxyPool || []).join('\n');
+  }
+  openModal('modal-proxy');
+}
+
+async function submitAssignProxies() {
+  try {
+    const res = await apiCall('/api/accounts/assign-proxy', 'POST', {
+      ids: Array.from(selectedIds),
+      proxyMode: document.getElementById('asg-proxy-mode').value,
+      accountsPerProxy: Number(document.getElementById('asg-acc-per-proxy').value || 3),
+      proxiesText: document.getElementById('asg-proxies-text').value
+    });
+    closeModal('modal-proxy');
+    hydrateInputsOnce(res.data.config);
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function openEditAccountModal(id) {
+  const acc = (appState?.accounts || []).find(a => a.id === id);
+  if (!acc) return;
+  document.getElementById('edit-acc-id').value = acc.id;
+  document.getElementById('edit-acc-label').value = acc.label || '';
+  document.getElementById('edit-acc-proxy').value = acc.proxy || '';
+  document.getElementById('edit-acc-cookie').value = acc.rawCookie || '';
+  document.getElementById('edit-acc-diagnosis').innerHTML =
+    `<strong>Điểm đánh giá: ${acc.effectiveScore}/100 (${esc(acc.scoreGrade)})</strong><br>` +
+    `<span style="color:var(--ms-text-sec);">${esc(acc.fieldNote)}</span>`;
+  openModal('modal-edit-acc');
+}
+
+async function submitEditAccount() {
+  const id = document.getElementById('edit-acc-id').value;
+  const res = await apiCall('/api/accounts/update', 'POST', {
+    id,
+    label: document.getElementById('edit-acc-label').value,
+    proxy: document.getElementById('edit-acc-proxy').value,
+    rawCookie: document.getElementById('edit-acc-cookie').value
+  });
+  closeModal('modal-edit-acc');
+  applyStateSnapshot(res.data, false);
+}
+
+async function toggleEnableAccount(id, enabled) {
+  const res = await apiCall('/api/accounts/update', 'POST', { id, enabled });
+  applyStateSnapshot(res.data, false);
+}
+
+function toggleSelectOne(id, checked) {
+  if (checked) selectedIds.add(id);
+  else selectedIds.delete(id);
+}
+
+function toggleSelectAll(checked) {
+  selectedIds.clear();
+  if (checked && appState?.accounts) {
+    appState.accounts.forEach(a => selectedIds.add(a.id));
+  }
+  renderAccountTables();
+}
+
+function setAccFilter(f) {
+  accFilter = f;
+  document.querySelectorAll('[data-accfilter]').forEach(b => {
+    b.classList.toggle('active', b.dataset.accfilter === f);
+  });
+  renderAccountTables();
+}
+
+async function checkAllAccountsHealth() {
+  try {
+    const res = await apiCall('/api/accounts/check-health', 'POST', { ids: [] });
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function checkSelectedOrAllHealth() {
+  try {
+    const res = await apiCall('/api/accounts/check-health', 'POST', { ids: Array.from(selectedIds) });
+    applyStateSnapshot(res.data, false);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function deleteSelectedAccounts() {
+  if (!selectedIds.size) {
+    alert('Chưa tích chọn tài khoản nào.');
+    return;
+  }
+  const res = await apiCall('/api/accounts/delete', 'POST', { ids: Array.from(selectedIds), filterMode: 'selected' });
+  selectedIds.clear();
+  applyStateSnapshot(res.data, false);
+}
+
+async function deleteInvalidAccounts() {
+  const res = await apiCall('/api/accounts/delete', 'POST', { ids: [], filterMode: 'invalid' });
+  applyStateSnapshot(res.data, false);
+}
+
+/* ================= RIGHT-CLICK CONTEXT MENU ================= */
+function openCtxMenu(e, id) {
+  e.preventDefault();
+  ctxTargetId = id;
+  const menu = document.getElementById('ctx-menu');
+  menu.style.display = 'block';
+  const x = Math.min(e.clientX, window.innerWidth - 240);
+  const y = Math.min(e.clientY, window.innerHeight - 160);
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+}
+
+document.addEventListener('click', () => {
+  const menu = document.getElementById('ctx-menu');
+  if (menu) menu.style.display = 'none';
+});
+
+async function ctxAction(act) {
+  if (!ctxTargetId) return;
+  const id = ctxTargetId;
+  if (act === 'check') {
+    try {
+      const res = await apiCall('/api/accounts/check-health', 'POST', { ids: [id] });
+      applyStateSnapshot(res.data, false);
+    } catch (err) { alert(err.message); }
+  } else if (act === 'edit') {
+    openEditAccountModal(id);
+  } else if (act === 'toggle') {
+    const acc = (appState?.accounts || []).find(a => a.id === id);
+    if (acc) await toggleEnableAccount(id, !acc.enabled);
+  } else if (act === 'delete') {
+    const res = await apiCall('/api/accounts/delete', 'POST', { ids: [id], filterMode: 'selected' });
+    selectedIds.delete(id);
+    applyStateSnapshot(res.data, false);
+  }
+}
+
+async function clearLogs() {
+  const res = await apiCall('/api/logs/clear', 'POST', {});
+  lastLogSeq = res.data.lastLogSeq || 0;
+  document.getElementById('console-logs').innerHTML = '';
+}
+
+function copyLogs() {
+  const txt = document.getElementById('console-logs').innerText || '';
+  navigator.clipboard.writeText(txt);
+}
+
+/* ================= POLLING LOOP ================= */
+async function pollStateLoop() {
+  try {
+    const res = await apiCall(`/api/state?since=${lastLogSeq}`);
+    applyStateSnapshot(res.data, lastLogSeq > 0);
+  } catch (_) {}
+  setTimeout(pollStateLoop, 1200);
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const res = await apiCall('/api/state?since=0');
+    applyStateSnapshot(res.data, false);
+  } catch (_) {}
+  setTimeout(pollStateLoop, 1200);
+});

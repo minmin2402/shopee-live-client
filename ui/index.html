@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MinShopee Live Studio — SDK Client &amp; Account Inspector</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <!-- TOP HEADER BAR -->
+  <header class="top-header">
+    <div class="brand-group">
+      <div class="brand-logo">M</div>
+      <div>
+        <div class="brand-title">Min<span>Shopee</span> Live Studio</div>
+        <div class="brand-sub">
+          <span id="hdr-sdk-ver" class="mono">minsign_sdk.dll v2.3.0</span>
+          <span>&middot;</span>
+          <span>8 Quốc Gia</span>
+        </div>
+      </div>
+    </div>
+
+    <nav class="nav-pills">
+      <button type="button" class="nav-pill active" data-tab="studio" onclick="switchTab('studio')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span>1. Điều Khiển &amp; Đếm Live</span>
+      </button>
+      <button type="button" class="nav-pill" data-tab="accounts" onclick="switchTab('accounts')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>2. Quản Lý Acc &amp; Điểm Cookie (<span id="nav-acc-count">0</span>)</span>
+      </button>
+      <button type="button" class="nav-pill" data-tab="settings" onclick="switchTab('settings')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>3. Cấu Hình API Key &amp; Proxy</span>
+      </button>
+    </nav>
+
+    <div class="header-actions">
+      <button type="button" class="key-pill-btn" onclick="switchTab('settings')" title="Cấu hình X-API-Key MinSign">
+        <span id="hdr-key-dot" class="dot-indicator warn"></span>
+        <span id="hdr-key-label">Chưa nhập X-API-Key</span>
+      </button>
+      <button type="button" id="btn-run-toggle" class="btn btn-primary" onclick="onToggleRun()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        <span class="btn-label">Bắt Đầu Chạy</span>
+      </button>
+      <button type="button" id="btn-run-stop" class="btn btn-danger-soft" onclick="onStopRun()" disabled>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+        <span class="btn-label">Dừng</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="workspace-scroll">
+    <!-- ==================== TAB 1: STUDIO ĐIỀU KHIỂN & ĐẾM LIVE ==================== -->
+    <section id="tab-studio" class="tab-view active">
+      <div class="studio-grid">
+        <!-- CỘT TRÁI: CÁC BƯỚC CẤU HÌNH CHUẨN TEMPLATE -->
+        <div class="col-stack">
+          <!-- Banner Proxy & Split-Tunnel -->
+          <div class="ms-card ms-banner-card">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px;">
+                <strong style="font-size:13.5px;">Phân Bổ Proxy &amp; Tối Ưu Băng Thông Live</strong>
+                <span id="proxy-banner-badge" class="badge badge-emerald">ĐANG BẬT &middot; SPLIT-TUNNEL</span>
+              </div>
+              <div id="proxy-banner-desc" style="font-size:11.75px;color:var(--ms-muted);">
+                Hỗ trợ gán riêng 1 Acc : 1 Proxy, gộp N dòng Acc : 1 Proxy hoặc xoay Gateway đa phiên (Join/WS qua Proxy, kéo FLV tiết kiệm GB).
+              </div>
+            </div>
+            <div style="display:flex;gap:7px;">
+              <button type="button" class="btn btn-sm" onclick="openAssignProxyModal()">Phân Bổ Proxy (1:1 / N:1)</button>
+              <button type="button" class="btn btn-sm" onclick="switchTab('settings')">Cấu Hình Key</button>
+            </div>
+          </div>
+
+          <!-- Active Module Hero Card -->
+          <div class="ms-mode-hero">
+            <div>
+              <div style="font-size:13.75px;font-weight:800;color:var(--ms-text);">1. Shopee Live Session &amp; Realtime CCU Studio</div>
+              <div style="font-size:11.75px;color:var(--ms-muted);">Kết nối WebSocket thực &middot; Chấm điểm Cookie giữ UID thật không rớt Guest &middot; Đếm chỉ số phòng Live thời gian thực</div>
+            </div>
+            <span class="badge badge-accent">SDK NATIVE C-ABI</span>
+          </div>
+
+          <!-- BƯỚC 1: PHÒNG LIVE MỤC TIÊU -->
+          <div class="ms-card">
+            <div class="card-head-row" style="margin-bottom:10px;">
+              <div>
+                <div class="step-eyebrow">Bước 1 &middot; Phòng Live Mục Tiêu</div>
+                <h2 class="card-h2" style="margin-bottom:0;">Nhập Link Shopee Live hoặc Mã Session ID cần chạy &amp; theo dõi</h2>
+              </div>
+              <div style="display:flex;align-items:center;gap:7px;">
+                <select id="inp-country" class="select" style="width:82px;height:31px;font-weight:700;" onchange="saveQuickConfig()">
+                  <option value="VN">VN</option>
+                  <option value="TH">TH</option>
+                  <option value="ID">ID</option>
+                  <option value="PH">PH</option>
+                  <option value="MY">MY</option>
+                  <option value="SG">SG</option>
+                  <option value="TW">TW</option>
+                  <option value="BR">BR</option>
+                </select>
+                <div class="seg-group">
+                  <button type="button" id="seg-mon-off" class="seg-btn active" onclick="toggleMonitor(false)">Đếm tay</button>
+                  <button type="button" id="seg-mon-on" class="seg-btn" onclick="toggleMonitor(true)">Tự đếm Realtime</button>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input type="text" id="inp-live-target" class="input mono" style="flex:1;min-width:240px;" placeholder="https://live.shopee.vn/share?from=live&session=... hoặc nhập Session ID (VD: 45240206)" onchange="saveQuickConfig()">
+              <button type="button" id="btn-inspect-live" class="btn btn-dark" onclick="inspectLiveNow(false)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <span>Kiểm Tra &amp; Đếm Ngay</span>
+              </button>
+              <button type="button" class="btn" onclick="inspectLiveNow(true)" title="Đặt lại mốc gốc Baseline để tính chênh lệch +Δ">Đặt Lại Mốc Gốc</button>
+            </div>
+
+            <div id="room-info-strip" style="display:none;margin-top:11px;padding:10px 12px;border-radius:11px;background:var(--ms-bg);border:1px solid var(--ms-border);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div style="min-width:0;">
+                <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                  <span id="room-status-badge" class="badge badge-emerald">ĐANG PHÁT LIVE</span>
+                  <strong id="room-nickname" style="font-size:13px;">—</strong>
+                  <span class="mono" style="font-size:11.5px;color:var(--ms-muted);">Session #<span id="room-sid">—</span></span>
+                </div>
+                <div id="room-title" style="font-size:12px;color:var(--ms-text-sec);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:560px;">—</div>
+              </div>
+              <div style="font-size:11.5px;color:var(--ms-muted);" class="mono">
+                Cập nhật: <strong id="room-updated-at">—</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- BƯỚC 2: SỐ LUỒNG & NHỊP GIỮ MẮT -->
+          <div class="ms-card">
+            <div class="card-head-row" style="margin-bottom:10px;">
+              <div>
+                <div class="step-eyebrow">Bước 2 &middot; Số Luồng &amp; Nhịp Giữ Phiên</div>
+                <h2 class="card-h2" style="margin-bottom:0;">Số luồng đồng thời, thời gian giữ WebSocket &amp; kịch bản chạy</h2>
+              </div>
+              <div class="seg-group">
+                <button type="button" class="seg-btn active" data-runmode="single_pass" onclick="setRunMode('single_pass')">1 Vòng DS Acc</button>
+                <button type="button" class="seg-btn" data-runmode="continuous_loop" onclick="setRunMode('continuous_loop')">Lặp Giữ CCU</button>
+                <button type="button" class="seg-btn" data-runmode="guest_batch" onclick="setRunMode('guest_batch')">Chế Độ Guest</button>
+              </div>
+            </div>
+
+            <div class="chip-row">
+              <button type="button" class="num-chip" data-threads="1" onclick="pickThreads(1)">1</button>
+              <button type="button" class="num-chip" data-threads="3" onclick="pickThreads(3)">3</button>
+              <button type="button" class="num-chip active" data-threads="5" onclick="pickThreads(5)">5</button>
+              <button type="button" class="num-chip" data-threads="10" onclick="pickThreads(10)">10</button>
+              <button type="button" class="num-chip" data-threads="20" onclick="pickThreads(20)">20</button>
+              <button type="button" class="num-chip" data-threads="50" onclick="pickThreads(50)">50</button>
+
+              <div style="display:inline-flex;align-items:center;gap:6px;margin-left:6px;">
+                <input type="number" id="inp-concurrency" class="input mono" style="width:74px;height:31px;font-weight:700;" min="1" max="100" value="5" onchange="saveQuickConfig()">
+                <span style="font-size:12px;color:var(--ms-muted);">luồng</span>
+              </div>
+
+              <div style="display:inline-flex;align-items:center;gap:6px;margin-left:10px;">
+                <span style="font-size:12px;color:var(--ms-text-sec);font-weight:600;">Giữ WS:</span>
+                <input type="number" id="inp-watch-sec" class="input mono" style="width:78px;height:31px;font-weight:700;" min="5" max="600" value="20" onchange="saveQuickConfig()">
+                <span style="font-size:12px;color:var(--ms-muted);">giây/phiên</span>
+              </div>
+
+              <div id="guest-count-wrap" style="display:none;align-items:center;gap:6px;margin-left:10px;">
+                <span style="font-size:12px;color:var(--ms-accent);font-weight:700;">Số lượt Guest:</span>
+                <input type="number" id="inp-guest-count" class="input mono" style="width:78px;height:31px;font-weight:700;" min="1" max="500" value="10" onchange="saveQuickConfig()">
+              </div>
+            </div>
+
+            <div class="preset-grid">
+              <button type="button" class="preset-card active" data-preset="safe_20s" onclick="applyPreset('safe_20s')">
+                <span class="preset-title">Chuẩn an toàn (20s / phiên)</span>
+                <span class="preset-sub">Giữ WS thực &middot; Heartbeat &middot; Split-Tunnel</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="steady_35s" onclick="applyPreset('steady_35s')">
+                <span class="preset-title">Giữ mắt ổn định (35s / phiên)</span>
+                <span class="preset-sub">Nhịp tự nhiên &middot; Đều tay chống lọc</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="hold_no_exit" onclick="applyPreset('hold_no_exit')">
+                <span class="preset-title emerald">Neo mắt sâu (60s &middot; Không Exit)</span>
+                <span class="preset-sub">Tắt gọi /exit cuối phiên để neo mắt</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="loop_ccu" onclick="applyPreset('loop_ccu')">
+                <span class="preset-title">Lặp giữ CCU liên tục</span>
+                <span class="preset-sub">Tự động xoay vòng DS Acc giữ phòng</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="with_likes" onclick="applyPreset('with_likes')">
+                <span class="preset-title">Xem Live + Thả Tim (25s)</span>
+                <span class="preset-sub">Kết hợp giữ mắt WS &amp; thả tim tự nhiên</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="guest_fast" onclick="applyPreset('guest_fast')">
+                <span class="preset-title" style="color:var(--ms-accent);">Guest vãng lai (Không Cookie)</span>
+                <span class="preset-sub">Tự sinh thiết bị mới &middot; Cần Proxy xoay</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- BƯỚC 3: TÀI KHOẢN COOKIE, CHẤM ĐIỂM & GÁN PROXY -->
+          <div class="ms-card">
+            <div class="card-head-row" style="margin-bottom:10px;">
+              <div>
+                <div class="step-eyebrow">Bước 3 &middot; Tài Khoản Cookie &amp; Proxy</div>
+                <h2 class="card-h2" style="margin-bottom:0;">Danh sách Acc, chấm điểm đủ trường giữ UID thật &amp; gán Proxy</h2>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-accent-soft btn-sm" onclick="openImportModal()">+ Thêm Cookie &amp; Proxy</button>
+                <button type="button" class="btn btn-sm" onclick="checkAllAccountsHealth()">Check Điểm &amp; Sống/Chết</button>
+                <button type="button" class="btn btn-sm" onclick="openAssignProxyModal()">Gán Proxy (1:1 / N:1)</button>
+                <button type="button" class="btn btn-sm" onclick="switchTab('accounts')">Mở Rộng Bảng &rarr;</button>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <span class="badge badge-neutral">Tổng Acc: <strong id="st-total-acc">0</strong></span>
+              <span class="badge badge-emerald">Đủ trường UID thật: <strong id="st-ready-acc">0</strong></span>
+              <span class="badge badge-amber">Đã xác thực Sống: <strong id="st-alive-acc">0</strong></span>
+              <span class="badge badge-danger">Thiếu SPC_ST / Die: <strong id="st-weak-acc">0</strong></span>
+              <span class="badge badge-accent" id="st-proxy-mode-label">Chế độ Proxy: 1 Acc : 1 Proxy</span>
+            </div>
+
+            <div class="table-wrap" style="max-height:285px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:32px;"><input type="checkbox" id="chk-all-mini" onchange="toggleSelectAll(this.checked)"></th>
+                    <th style="width:40px;">#</th>
+                    <th>Tài Khoản / UID</th>
+                    <th>Loại &amp; Trường Cookie</th>
+                    <th style="width:92px;">Điểm Acc</th>
+                    <th>Proxy Gán</th>
+                    <th>Trạng Thái Live / WS</th>
+                  </tr>
+                </thead>
+                <tbody id="mini-acc-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- CỘT PHẢI: THEO DÕI CHỈ SỐ PHÒNG LIVE THỜI GIAN THỰC + NHẬT KÝ SDK -->
+        <aside class="sticky-col">
+          <div class="ms-card">
+            <div class="card-head-row" style="margin-bottom:10px;">
+              <div>
+                <div class="step-eyebrow">Realtime Telemetry</div>
+                <h2 class="card-h2" style="margin-bottom:0;">Chỉ Số Phòng Live Thời Gian Thực</h2>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <select id="sel-mon-interval" class="select mono" style="height:28px;font-size:11.5px;padding:0 8px;" onchange="changeMonitorInterval(this.value)">
+                  <option value="5">5s / lần</option>
+                  <option value="10" selected>10s / lần</option>
+                  <option value="15">15s / lần</option>
+                  <option value="30">30s / lần</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="metric-grid-4">
+              <div class="metric-tile highlight">
+                <div class="metric-lbl">
+                  <span>Đỉnh Mắt WS (wsCcu)</span>
+                  <span class="badge badge-accent" style="padding:1px 6px;font-size:9.5px;">PUSH</span>
+                </div>
+                <div class="metric-val-row">
+                  <span id="m-ws-ccu" class="metric-val mono">0</span>
+                  <span id="m-active-holders" class="metric-delta pos mono">0 đang giữ</span>
+                </div>
+              </div>
+
+              <div class="metric-tile">
+                <div class="metric-lbl"><span>Mắt API (viewerCount)</span></div>
+                <div class="metric-val-row">
+                  <span id="m-viewer-cnt" class="metric-val mono">—</span>
+                  <span id="m-viewer-delta" class="metric-delta zero mono">+0</span>
+                </div>
+              </div>
+
+              <div class="metric-tile">
+                <div class="metric-lbl"><span>Tổng Lượt Vào (memberCnt)</span></div>
+                <div class="metric-val-row">
+                  <span id="m-member-cnt" class="metric-val mono">—</span>
+                  <span id="m-member-delta" class="metric-delta zero mono">+0</span>
+                </div>
+              </div>
+
+              <div class="metric-tile">
+                <div class="metric-lbl"><span>Lượt Thích (likeCnt)</span></div>
+                <div class="metric-val-row">
+                  <span id="m-like-cnt" class="metric-val mono">—</span>
+                  <span id="m-like-delta" class="metric-delta zero mono">+0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="mini-stat-strip">
+              <div class="mini-stat">
+                <div id="m-run-ok" class="mini-stat-num mono" style="color:var(--ms-emerald);">0</div>
+                <div class="mini-stat-lbl">Thành công</div>
+              </div>
+              <div class="mini-stat">
+                <div id="m-run-uid-real" class="mini-stat-num mono" style="color:var(--ms-accent);">0</div>
+                <div class="mini-stat-lbl">Giữ UID thật</div>
+              </div>
+              <div class="mini-stat">
+                <div id="m-run-uid0" class="mini-stat-num mono" style="color:var(--ms-amber);">0</div>
+                <div class="mini-stat-lbl">Rớt uid=0</div>
+              </div>
+              <div class="mini-stat">
+                <div id="m-run-fail" class="mini-stat-num mono" style="color:var(--ms-danger);">0</div>
+                <div class="mini-stat-lbl">Lỗi kết nối</div>
+              </div>
+            </div>
+
+            <!-- Biểu đồ SVG Sparkline biến thiên thời gian thực -->
+            <div class="chart-box">
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--ms-muted);margin-bottom:4px;">
+                <span>Biến thiên Mắt xem &amp; Tổng lượt vào</span>
+                <span id="chart-points-lbl" class="mono">0 mốc</span>
+              </div>
+              <svg id="live-sparkline" width="100%" height="84" viewBox="0 0 360 84" preserveAspectRatio="none">
+                <line x1="0" y1="21" x2="360" y2="21" stroke="#EAE3DC" stroke-dasharray="3 3"/>
+                <line x1="0" y1="42" x2="360" y2="42" stroke="#EAE3DC" stroke-dasharray="3 3"/>
+                <line x1="0" y1="63" x2="360" y2="63" stroke="#EAE3DC" stroke-dasharray="3 3"/>
+                <polyline id="spark-member-line" fill="none" stroke="#059669" stroke-width="2" points=""/>
+                <polyline id="spark-ccu-line" fill="none" stroke="#EA580C" stroke-width="2.2" points=""/>
+              </svg>
+              <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--ms-muted);margin-top:2px;">
+                <span><strong style="color:#EA580C;">&mdash;</strong> Mắt xem (CCU / API)</span>
+                <span><strong style="color:#059669;">&mdash;</strong> Tổng lượt vào (memberCnt)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- NHẬT KÝ HỆ THỐNG -->
+          <div class="ms-card" style="padding:14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <div style="font-size:12.5px;font-weight:800;">Nhật Ký Thực Thi SDK (Live Logs)</div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-sm" style="height:25px;font-size:11px;" onclick="copyLogs()">Sao chép</button>
+                <button type="button" class="btn btn-sm" style="height:25px;font-size:11px;" onclick="clearLogs()">Xóa log</button>
+              </div>
+            </div>
+            <div id="console-logs" class="console-box"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: QUẢN LÝ ACC & CHẤM ĐIỂM COOKIE ==================== -->
+    <section id="tab-accounts" class="tab-view">
+      <div class="ms-card">
+        <div class="card-head-row">
+          <div>
+            <div class="step-eyebrow">Account &amp; Cookie Inspector</div>
+            <h2 class="card-h2" style="margin-bottom:2px;">Quản Lý Tài Khoản, Chấm Điểm Trường Cookie (0–100đ) &amp; Gán Proxy</h2>
+            <div style="font-size:12px;color:var(--ms-muted);">
+              Kiểm tra tự động các trường bắt buộc (<span class="mono">SPC_ST, SPC_U, SPC_F, csrftoken</span>), tự vá <span class="mono">SPC_U=-</span> từ <span class="mono">userid</span> và xác thực tài khoản sống qua <span class="mono">get_account_profile</span>.
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="openImportModal()">+ Nhập Cookie &amp; Proxy</button>
+            <button type="button" class="btn btn-sm" onclick="checkSelectedOrAllHealth()">Check Live (SDK)</button>
+            <button type="button" class="btn btn-sm" onclick="openAssignProxyModal()">Gán Proxy (1:1 / N:1)</button>
+            <button type="button" class="btn btn-sm" onclick="deleteInvalidAccounts()">Lọc Xóa Acc Thiếu SPC_ST / Die</button>
+            <button type="button" class="btn btn-danger-soft btn-sm" onclick="deleteSelectedAccounts()">Xóa Đã Chọn</button>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div class="seg-group">
+            <button type="button" class="seg-btn active" data-accfilter="all" onclick="setAccFilter('all')">Tất cả</button>
+            <button type="button" class="seg-btn" data-accfilter="ready" onclick="setAccFilter('ready')">Chuẩn Live (Giữ UID)</button>
+            <button type="button" class="seg-btn" data-accfilter="weak" onclick="setAccFilter('weak')">Thiếu trường / Rớt uid=0</button>
+            <button type="button" class="seg-btn" data-accfilter="dead" onclick="setAccFilter('dead')">Hết hạn / Die</button>
+          </div>
+          <input type="text" id="inp-acc-search" class="input" style="width:260px;height:32px;" placeholder="Tìm UID, username, proxy, ghi chú..." oninput="renderAccountTables()">
+        </div>
+
+        <div class="table-wrap" style="max-height:calc(100vh - 260px);">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:32px;"><input type="checkbox" id="chk-all-full" onchange="toggleSelectAll(this.checked)"></th>
+                <th style="width:42px;">#</th>
+                <th style="width:58px;">Bật</th>
+                <th>Tài Khoản / UID</th>
+                <th>Nguồn &amp; Các Trường Đủ / Thiếu</th>
+                <th style="width:130px;">Điểm &amp; Đánh Giá</th>
+                <th>Trạng Thái Sống (SDK)</th>
+                <th>Proxy Đang Gán</th>
+                <th>Kết Quả Chạy Live Gần Nhất</th>
+                <th style="width:90px;">Thao Tác</th>
+              </tr>
+            </thead>
+            <tbody id="full-acc-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: CẤU HÌNH API KEY, KHO PROXY & CỜ SDK ==================== -->
+    <section id="tab-settings" class="tab-view">
+      <div class="studio-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="ms-card">
+          <div class="step-eyebrow">Xác Thực Máy Chủ Ký</div>
+          <h2 class="card-h2">Cấu Hình X-API-Key &amp; Kết Nối MinSign Cloud</h2>
+          <div style="display:flex;flex-direction:column;gap:11px;">
+            <div>
+              <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Mã X-API-Key (Lấy tại vip-sign.minmintool.site)</label>
+              <div style="display:flex;gap:8px;">
+                <input type="password" id="cfg-api-key" class="input mono" style="flex:1;" placeholder="shopee-payg-xxxxxxxxxxxxxxxx">
+                <button type="button" class="btn" onclick="toggleKeyMask()">Hiện/Ẩn</button>
+                <button type="button" class="btn btn-primary" onclick="verifyApiKeyNow()">Lưu &amp; Kiểm Tra Key</button>
+              </div>
+            </div>
+
+            <div>
+              <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Máy chủ Signer URL</label>
+              <input type="text" id="cfg-signer-url" class="input mono" style="width:100%;" value="https://vip-sign.minmintool.site">
+            </div>
+
+            <div id="key-check-result" style="padding:11px 13px;border-radius:11px;background:var(--ms-bg);border:1px solid var(--ms-border);font-size:12px;color:var(--ms-text-sec);">
+              Nhập mã <span class="mono">X-API-Key</span> và bấm <strong>Lưu &amp; Kiểm Tra Key</strong> để xem số dư / hạn mức lượt ký.
+            </div>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--ms-border);margin:16px 0;">
+
+          <div class="step-eyebrow">Cờ Điều Khiển Chi Tiết SDK</div>
+          <h2 class="card-h2">Tùy Chỉnh Các Cờ Trong <span class="mono">buff_live_view</span></h2>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12.25px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-simulate-wait" checked onchange="saveFlagsConfig()">
+              <span><strong>simulateWait</strong> (Giữ WS thật theo giây)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-connect-ws" checked onchange="saveFlagsConfig()">
+              <span><strong>connectWs</strong> (Nối WebSocket Comet)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-pull-stream" checked onchange="saveFlagsConfig()">
+              <span><strong>pullStream</strong> (Đọc luồng media FLV)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-report-hb" checked onchange="saveFlagsConfig()">
+              <span><strong>reportHeartbeat</strong> (Bắn SZTracker)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-send-exit" checked onchange="saveFlagsConfig()">
+              <span><strong>sendExit</strong> (Gửi /exit khi hết giờ)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-bypass-stream" checked onchange="saveFlagsConfig()">
+              <span><strong>bypassStreamProxy</strong> (Split-Tunnel)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-stream-lite" checked onchange="saveFlagsConfig()">
+              <span><strong>streamLiteMode</strong> (Giới hạn ~60KB)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="flag-send-like" onchange="saveFlagsConfig()">
+              <span><strong>sendLike</strong> (Thả tim phòng Live)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="ms-card">
+          <div class="step-eyebrow">Kho Proxy Mặc Định &amp; Quy Tắc Chia Proxy</div>
+          <h2 class="card-h2">Kho Proxy Xoay / Dân Cư &amp; Gán Nhiều Dòng Acc 1 Proxy</h2>
+          <div style="display:flex;flex-direction:column;gap:11px;">
+            <div style="display:grid;grid-template-columns:1fr 140px;gap:10px;">
+              <div>
+                <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Chế độ sử dụng Proxy</label>
+                <select id="cfg-proxy-mode" class="select" style="width:100%;" onchange="saveProxyPoolSettings()">
+                  <option value="per_account">1 Acc : 1 Proxy riêng từng dòng</option>
+                  <option value="group_n">Nhiều dòng Acc chung 1 Proxy (N Acc : 1 Proxy)</option>
+                  <option value="shared_pool">Xoay tự động từ Kho Proxy chung</option>
+                  <option value="direct">Mạng trực tiếp (Không dùng Proxy)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Số Acc / 1 Proxy (N)</label>
+                <input type="number" id="cfg-acc-per-proxy" class="input mono" style="width:100%;" min="1" max="500" value="3" onchange="saveProxyPoolSettings()">
+              </div>
+            </div>
+
+            <div>
+              <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Danh sách Kho Proxy (Mỗi dòng 1 Proxy: <span class="mono">ip:port:user:pass</span> hoặc <span class="mono">http://user:pass@ip:port</span>)</label>
+              <textarea id="cfg-proxy-pool" class="textarea mono" rows="8" style="width:100%;" placeholder="103.145.22.11:8080:user1:pass1&#10;http://user:pass_session-{session}@gw.proxy.com:823"></textarea>
+            </div>
+
+            <div>
+              <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Proxy riêng cho bộ Đếm Chỉ Số Phòng Live (Để trống = tự lấy Proxy đầu tiên)</label>
+              <input type="text" id="cfg-monitor-proxy" class="input mono" style="width:100%;" placeholder="Tùy chọn: ip:port:user:pass">
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button type="button" class="btn" onclick="applyPoolToAllAccounts()">Áp Dụng Gán Vào Toàn Bộ Acc Hiện Có</button>
+              <button type="button" class="btn btn-primary" onclick="saveProxyPoolSettings(true)">Lưu Cấu Hình Proxy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BOTTOM STATUS BAR -->
+  <footer class="bottom-bar">
+    <div id="status-left">Sẵn sàng thực thi &middot; Yêu cầu X-API-Key hợp lệ từ vip-sign.minmintool.site</div>
+    <div class="mono" id="status-right">SDK: minsign_sdk.dll &middot; Lưu cục bộ: live_client_data/</div>
+  </footer>
+</div>
+
+<!-- ==================== MODAL NHẬP COOKIE & PROXY HÀNG LOẠT ==================== -->
+<div id="modal-import" class="modal-backdrop">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <div class="modal-title">Thêm Danh Sách Cookie Tài Khoản &amp; Phân Bổ Proxy</div>
+      <button type="button" class="modal-close-btn" onclick="closeModal('modal-import')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">
+          Danh sách Cookie (Mỗi dòng 1 Acc: <span class="mono">cookie</span> hoặc <span class="mono">cookie | proxy</span> hoặc <span class="mono">tên_gợi_nhớ | cookie | proxy</span>, hỗ trợ cả mảng JSON)
+        </label>
+        <textarea id="imp-cookies-text" class="textarea mono" rows="7" style="width:100%;" placeholder="SPC_ST=...; SPC_U=...; SPC_F=...; csrftoken=... | 103.145.1.2:8080:user:pass&#10;Acc_02 | SPC_ST=...; SPC_U=...; SPC_F=..."></textarea>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 150px;gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Cách gán danh sách Proxy bên dưới cho các Acc vừa nhập</label>
+          <select id="imp-proxy-mode" class="select" style="width:100%;" onchange="toggleImpNBox()">
+            <option value="per_account">Gán riêng từng Acc (1 Acc : 1 Proxy theo thứ tự dòng)</option>
+            <option value="group_n">Nhiều dòng Acc dùng chung 1 Proxy (N Acc : 1 Proxy)</option>
+            <option value="shared_pool">Dùng chung Kho Proxy xoay tự động</option>
+            <option value="direct">Không gán Proxy (Chạy mạng trực tiếp)</option>
+          </select>
+        </div>
+        <div id="imp-n-wrap">
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Số dòng Acc / 1 Proxy</label>
+          <input type="number" id="imp-acc-per-proxy" class="input mono" style="width:100%;" min="1" max="500" value="3">
+        </div>
+      </div>
+
+      <div>
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Danh sách Proxy đi kèm (Tùy chọn &mdash; tự chia vào các Acc chưa ghi sẵn Proxy trên dòng)</label>
+        <textarea id="imp-proxies-text" class="textarea mono" rows="4" style="width:100%;" placeholder="ip:port:user:pass&#10;http://user:pass@ip:port"></textarea>
+      </div>
+
+      <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;">
+        <input type="checkbox" id="imp-replace">
+        <span>Xóa danh sách Acc cũ và thay mới hoàn toàn bằng danh sách này</span>
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn" onclick="closeModal('modal-import')">Hủy</button>
+      <button type="button" class="btn btn-primary" onclick="submitImportAccounts()">Nạp &amp; Chấm Điểm Cookie Ngay</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL PHÂN BỔ PROXY (1:1 HOẶC N ACC : 1 PROXY) ==================== -->
+<div id="modal-proxy" class="modal-backdrop">
+  <div class="modal-dialog" style="max-width:580px;">
+    <div class="modal-header">
+      <div class="modal-title">Phân Bổ Proxy Cho Tài Khoản (1:1 hoặc N Acc : 1 Proxy)</div>
+      <button type="button" class="modal-close-btn" onclick="closeModal('modal-proxy')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div id="assign-target-hint" style="font-size:12px;color:var(--ms-muted);">Áp dụng cho toàn bộ tài khoản trong bảng.</div>
+      <div style="display:grid;grid-template-columns:1fr 140px;gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Quy tắc chia Proxy</label>
+          <select id="asg-proxy-mode" class="select" style="width:100%;">
+            <option value="per_account">1 Acc : 1 Proxy riêng biệt</option>
+            <option value="group_n">Gộp N dòng Acc dùng chung 1 Proxy</option>
+            <option value="direct">Xóa Proxy gán (Chạy mạng trực tiếp)</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Số Acc / 1 Proxy</label>
+          <input type="number" id="asg-acc-per-proxy" class="input mono" style="width:100%;" min="1" max="500" value="3">
+        </div>
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Danh sách Proxy để chia (Mỗi dòng 1 Proxy)</label>
+        <textarea id="asg-proxies-text" class="textarea mono" rows="6" style="width:100%;" placeholder="103.145.22.11:8080:user:pass"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn" onclick="closeModal('modal-proxy')">Đóng</button>
+      <button type="button" class="btn btn-primary" onclick="submitAssignProxies()">Áp Dụng Chia Proxy</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL SỬA NHANH 1 ACC ==================== -->
+<div id="modal-edit-acc" class="modal-backdrop">
+  <div class="modal-dialog" style="max-width:560px;">
+    <div class="modal-header">
+      <div class="modal-title">Chi Tiết Điểm Cookie &amp; Sửa Proxy Tài Khoản</div>
+      <button type="button" class="modal-close-btn" onclick="closeModal('modal-edit-acc')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-acc-id">
+      <div id="edit-acc-diagnosis" style="padding:10px 12px;border-radius:10px;background:var(--ms-bg);border:1px solid var(--ms-border);font-size:12px;"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Tên gợi nhớ</label>
+          <input type="text" id="edit-acc-label" class="input" style="width:100%;">
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Proxy riêng của Acc này</label>
+          <input type="text" id="edit-acc-proxy" class="input mono" style="width:100%;" placeholder="Để trống = theo Kho Proxy">
+        </div>
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Chuỗi Cookie Shopee</label>
+        <textarea id="edit-acc-cookie" class="textarea mono" rows="5" style="width:100%;"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn" onclick="closeModal('modal-edit-acc')">Hủy</button>
+      <button type="button" class="btn btn-primary" onclick="submitEditAccount()">Lưu Cập Nhật</button>
+    </div>
+  </div>
+</div>
+
+<!-- CONTEXT MENU CHUỘT PHẢI -->
+<div id="ctx-menu" class="ctx-menu">
+  <button type="button" class="ctx-item" onclick="ctxAction('check')">Kiểm tra Sống/Chết (SDK)</button>
+  <button type="button" class="ctx-item" onclick="ctxAction('edit')">Xem chi tiết điểm &amp; Sửa Proxy</button>
+  <button type="button" class="ctx-item" onclick="ctxAction('toggle')">Bật / Tắt sử dụng Acc này</button>
+  <div class="ctx-divider"></div>
+  <button type="button" class="ctx-item" onclick="ctxAction('delete')">Xóa tài khoản này</button>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
