@@ -15,7 +15,7 @@
       <div>
         <div class="brand-title">Min<span>Shopee</span> Live Studio</div>
         <div class="brand-sub">
-          <span id="hdr-sdk-ver" class="mono">minsign_sdk.dll v2.3.0</span>
+          <span id="hdr-sdk-ver" class="mono">minsign_sdk.dll v2.4.0</span>
           <span>&middot;</span>
           <span>8 Quốc Gia</span>
         </div>
@@ -81,10 +81,10 @@
           <div class="ms-mode-hero" style="flex-wrap:wrap;">
             <div>
               <div style="font-size:13.75px;font-weight:800;color:var(--ms-text);">1. Shopee Live Session &amp; Realtime CCU Studio</div>
-              <div id="hero-engine-desc" style="font-size:11.75px;color:var(--ms-muted);">Chạy trực tiếp trên Cloud Server MinSign (Cố định 2 lượt ký / 1 mắt / 60 phút &middot; Tối đa 500 mắt &middot; Tự nối lại WS miễn phí)</div>
+              <div id="hero-engine-desc" style="font-size:11.75px;color:var(--ms-muted);">API Tiết Kiệm trên Cloud Server (Cố định 7 lượt ký / 1 mắt / 60 phút &middot; Khuyên dùng &middot; Giữ WebSocket liên tục &amp; tự nối lại miễn phí)</div>
             </div>
             <div class="seg-group">
-              <button type="button" class="seg-btn active" data-enginemode="cloud_server" onclick="setEngineMode('cloud_server')">Cloud Server (2 lượt/mắt/h)</button>
+              <button type="button" class="seg-btn active" data-enginemode="cloud_server" onclick="setEngineMode('cloud_server')">API Tiết Kiệm (7 lượt/mắt/h)</button>
               <button type="button" class="seg-btn" data-enginemode="local_sdk" onclick="setEngineMode('local_sdk')">SDK Cục Bộ (DLL)</button>
             </div>
           </div>
@@ -140,14 +140,18 @@
 
           <!-- BƯỚC 2: SỐ LUỒNG & NHỊP GIỮ MẮT -->
           <div class="ms-card">
-            <!-- BƯỚC 2A: GIAO DIỆN CLOUD SERVER (SIÊU TIẾT KIỆM 2 LƯỢT KÝ / MẮT / GIỜ) -->
+            <!-- BƯỚC 2A: GIAO DIỆN API TIẾT KIỆM CLOUD (7 LƯỢT KÝ / 1 MẮT / 1 GIỜ) -->
             <div id="step2-cloud-panel">
-              <div class="card-head-row" style="margin-bottom:10px;">
+              <div class="card-head-row" style="margin-bottom:8px;">
                 <div>
-                  <div class="step-eyebrow">Bước 2 &middot; Số Mắt Cloud &amp; Thời Lượng Giữ</div>
-                  <h2 class="card-h2" style="margin-bottom:0;">Chọn số mắt đồng thời trên Cloud (1&ndash;500 mắt) &amp; thời gian duy trì</h2>
+                  <div class="step-eyebrow">Bước 2 &middot; API Tiết Kiệm Cloud (<span class="mono">start_eco_live_buff</span> &middot; Khuyên Dùng)</div>
+                  <h2 class="card-h2" style="margin-bottom:0;">Chọn số mắt đồng thời (1&ndash;500 mắt) &amp; thời lượng duy trì liên tục</h2>
                 </div>
-                <span id="cloud-cost-pill" class="badge badge-accent mono" style="font-size:11.5px;padding:4px 11px;">Tổng: 50 lượt ký (25 mắt &times; 60p)</span>
+                <span id="cloud-cost-pill" class="badge badge-accent mono" style="font-size:11.5px;padding:4px 11px;">Tổng: 175 lượt ký (25 mắt &times; 60p)</span>
+              </div>
+
+              <div style="margin-bottom:10px;padding:8px 11px;border-radius:10px;background:#FFF7ED;border:1px solid #FDBA74;font-size:11.5px;color:#7C2D12;line-height:1.45;">
+                <strong>Khuyến nghị:</strong> Buff mắt Shopee Live cần giữ kết nối WebSocket liên tục không đứt quãng kèm gói lệnh nhị phân chuẩn về phía Shopee (<span class="mono">HB_REQ 5s, Aegis, SZTracker</span>). Hãy dùng <strong>API Tiết Kiệm (7 lượt ký / 1 mắt / 1 tiếng)</strong> để máy chủ tự duy trì ổn định qua Cookie &amp; Proxy của bạn.
               </div>
 
               <div class="chip-row">
@@ -170,27 +174,27 @@
               <div class="preset-grid">
                 <button type="button" class="preset-card" data-cloudmins="30" onclick="pickCloudDuration(30)">
                   <span class="preset-title">Duy trì 30 phút</span>
-                  <span class="preset-sub">Chỉ 1 lượt ký / 1 mắt</span>
+                  <span class="preset-sub" data-cloudsub="30">Chỉ 4 lượt ký / 1 mắt</span>
                 </button>
                 <button type="button" class="preset-card active" data-cloudmins="60" onclick="pickCloudDuration(60)">
                   <span class="preset-title">Duy trì 60 phút (1 giờ)</span>
-                  <span class="preset-sub">Cố định 2 lượt ký / 1 mắt</span>
+                  <span class="preset-sub" data-cloudsub="60">Cố định 7 lượt ký / 1 mắt</span>
                 </button>
                 <button type="button" class="preset-card" data-cloudmins="90" onclick="pickCloudDuration(90)">
                   <span class="preset-title">Duy trì 90 phút (1.5 giờ)</span>
-                  <span class="preset-sub">Cố định 3 lượt ký / 1 mắt</span>
+                  <span class="preset-sub" data-cloudsub="90">Cố định 11 lượt ký / 1 mắt</span>
                 </button>
                 <button type="button" class="preset-card" data-cloudmins="120" onclick="pickCloudDuration(120)">
                   <span class="preset-title">Duy trì 120 phút (2 giờ)</span>
-                  <span class="preset-sub">Cố định 4 lượt ký / 1 mắt</span>
+                  <span class="preset-sub" data-cloudsub="120">Cố định 14 lượt ký / 1 mắt</span>
                 </button>
                 <button type="button" class="preset-card" data-cloudmins="180" onclick="pickCloudDuration(180)">
                   <span class="preset-title emerald">Duy trì 180 phút (3 giờ)</span>
-                  <span class="preset-sub">Cố định 6 lượt ký / 1 mắt</span>
+                  <span class="preset-sub" data-cloudsub="180">Cố định 21 lượt ký / 1 mắt</span>
                 </button>
                 <button type="button" class="preset-card" data-cloudmins="240" onclick="pickCloudDuration(240)">
                   <span class="preset-title">Duy trì 240 phút (4 giờ)</span>
-                  <span class="preset-sub">Cố định 8 lượt ký / 1 mắt</span>
+                  <span class="preset-sub" data-cloudsub="240">Cố định 28 lượt ký / 1 mắt</span>
                 </button>
               </div>
               <input type="hidden" id="inp-cloud-mins" value="60">

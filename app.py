@@ -44,7 +44,7 @@ VAULT_PATH = DATA_DIR / "devices_vault.json"
 DEFAULT_CONFIG: Dict[str, Any] = {
     "apiKey": "",
     "signerUrl": "https://vip-sign.minmintool.site",
-    "engineMode": "cloud_server",   # cloud_server (2 signs/eye/hour on server) | local_sdk (minsign_sdk.dll)
+    "engineMode": "cloud_server",   # cloud_server ("API Tiết Kiệm" 7 signs/eye/hour) | local_sdk (minsign_sdk.dll)
     "cloudEyes": 25,
     "cloudDurationMinutes": 60,
     "allowGuestFill": True,
@@ -107,16 +107,16 @@ def read_sdk_version_static() -> str:
         lib.MinSign_Free.restype = None
         ptr = lib.MinSign_Version()
         if not ptr:
-            return "v2.3.0"
+            return "v2.4.0"
         try:
             raw = ctypes.cast(ptr, ctypes.c_char_p).value or b"{}"
             parsed = json.loads(raw.decode("utf-8", errors="replace"))
-            ver = str((parsed.get("data") or {}).get("version") or parsed.get("version") or "2.3.0")
+            ver = str((parsed.get("data") or {}).get("version") or parsed.get("version") or "2.4.0")
             return ver if ver.startswith("v") else f"v{ver}"
         finally:
             lib.MinSign_Free(ptr)
     except Exception:
-        return "v2.3.0"
+        return "v2.4.0"
 
 
 def split_clean_lines(text: str) -> List[str]:
@@ -172,7 +172,7 @@ class LiveClientAppState:
         self.session_failed: int = 0
         self.highest_ws_ccu: int = 0
         self.active_cloud_job_id: str = ""
-        self.cloud_signs_per_hour: int = 2
+        self.cloud_signs_per_hour: int = 7
 
         self._load_persisted()
         self.add_log("ok", f"Đã kết nối nhân MinSign Native SDK ({self.sdk_version}).")
@@ -282,7 +282,7 @@ class LiveClientAppState:
                     signer_url=signer_url,
                     vault_file_path=str(VAULT_PATH),
                     default_country=country,
-                    timeout_seconds=30,
+                    timeout_ms=30000,
                 )
                 self._client_sig = sig
             return self._client
@@ -386,6 +386,13 @@ class LiveClientAppState:
     def check_api_key(self) -> Dict[str, Any]:
         cli = self.get_sdk_client()
         res = cli.check_api_key()
+        try:
+            eco_cfg = cli.get_eco_live_buff_status(config_only=True)
+            if isinstance(eco_cfg, dict) and eco_cfg.get("signsPerViewerHour"):
+                with self._lock:
+                    self.cloud_signs_per_hour = int(eco_cfg["signsPerViewerHour"])
+        except Exception:
+            pass
         with self._lock:
             self.key_info = res if isinstance(res, dict) else {"raw": res}
         self.add_log("ok", "Xác thực X-API-Key với máy chủ MinSign thành công.")
@@ -808,8 +815,13 @@ class LiveClientAppState:
             api_key = str(self.config.get("apiKey") or "").strip()
             signer_url = str(self.config.get("signerUrl") or "https://vip-sign.minmintool.site").rstrip("/")
         if cloud_job_id and api_key:
-            self.add_log("warn", f"Đang gửi lệnh dừng Job Cloud {cloud_job_id} lên máy chủ...")
-            threading.Thread(target=lambda: self._cloud_http_call(signer_url, api_key, f"/api/v1/live-buff/jobs/{cloud_job_id}/stop", "POST", {}), daemon=True).start()
+            self.add_log("warn", f"Đang gửi lệnh dừng Eco Job {cloud_job_id} lên máy chủ qua SDK...")
+            def _do_stop() -> None:
+                try:
+                    self.get_sdk_client().stop_eco_live_buff(job_id=cloud_job_id)
+                except Exception:
+                    self._cloud_http_call(signer_url, api_key, f"/api/v1/live-buff/jobs/{cloud_job_id}/stop", "POST", {})
+            threading.Thread(target=_do_stop, daemon=True).start()
         else:
             self.add_log("warn", "Đang dừng phiên chạy (chờ các kết nối hiện tại đóng sạch)...")
 
@@ -861,44 +873,46 @@ class LiveClientAppState:
                 else:
                     cookie_lines.append(ck)
 
-            start_body = {
-                "liveUrl": str(cfg.get("liveTarget") or "").strip(),
-                "country": str(cfg.get("country") or "VN"),
-                "viewerCount": int(cfg.get("cloudEyes") or 25),
-                "durationMinutes": int(cfg.get("cloudDurationMinutes") or 60),
-                "cookies": cookie_lines,
-                "proxies": list(cfg.get("proxyPool") or []),
-                "proxyMode": "shared_pool" if cfg.get("proxyMode") == "direct" else str(cfg.get("proxyMode") or "per_account"),
-                "accountsPerProxy": int(cfg.get("accountsPerProxy") or 3),
-                "allowGuestFill": bool(cfg.get("allowGuestFill", True)),
-                "sendLike": bool(cfg.get("sendLike", False)),
-            }
+            cli = self.get_sdk_client()
+            p_mode = "shared_pool" if cfg.get("proxyMode") == "direct" else str(cfg.get("proxyMode") or "per_account")
+            v_cnt = int(cfg.get("cloudEyes") or 25)
+            d_mins = int(cfg.get("cloudDurationMinutes") or 60)
 
-            self.add_log("info", f"Đang gửi yêu cầu khởi chạy Cloud Live Pool ({start_body['viewerCount']} mắt × {start_body['durationMinutes']} phút)...")
-            res = self._cloud_http_call(signer_url, api_key, "/api/v1/live-buff/start", "POST", start_body)
-            job = (res.get("data") or {}).get("job") or {}
+            self.add_log("info", f"Đang gọi API Tiết Kiệm (start_eco_live_buff): {v_cnt} mắt × {d_mins} phút...")
+            eco_data = cli.start_eco_live_buff(
+                live_url=str(cfg.get("liveTarget") or "").strip(),
+                country=str(cfg.get("country") or "VN"),
+                viewer_count=v_cnt,
+                duration_minutes=d_mins,
+                cookies=cookie_lines,
+                proxies=list(cfg.get("proxyPool") or []),
+                proxy_mode=p_mode,
+                accounts_per_proxy=int(cfg.get("accountsPerProxy") or 3),
+                allow_guest_fill=bool(cfg.get("allowGuestFill", True)),
+                send_like=bool(cfg.get("sendLike", False)),
+            )
+            job = (eco_data.get("job") if isinstance(eco_data, dict) else None) or {}
             job_id = str(job.get("jobId") or "")
             if not job_id:
                 raise RuntimeError("Máy chủ Cloud không trả về mã jobId hợp lệ.")
 
             with self._lock:
                 self.active_cloud_job_id = job_id
-                self.cloud_signs_per_hour = int(job.get("signsPerViewerHour") or 2)
+                self.cloud_signs_per_hour = int(job.get("signsPerViewerHour") or 7)
                 for a in enabled_accs[: int(job.get("targetEyes") or 0)]:
                     a["runState"] = "running"
-                    a["runSummary"] = f"Cloud #{job_id} ({job.get('durationMinutes')}p)"
+                    a["runSummary"] = f"Eco #{job_id} ({job.get('durationMinutes')}p)"
 
             self.add_log(
                 "ok",
-                f"Đã chạy Cloud Job {job_id}: {job.get('targetEyes')} mắt × {job.get('durationMinutes')} phút (Chỉ tốn {job.get('totalSignsCharged')} lượt ký).",
+                f"Đã chạy API Tiết Kiệm Job {job_id}: {job.get('targetEyes')} mắt × {job.get('durationMinutes')} phút (Trọn gói {job.get('totalSignsCharged')} lượt ký).",
             )
 
             while not self._run_stop.is_set():
                 if self._run_stop.wait(2.5):
                     break
                 try:
-                    j_resp = self._cloud_http_call(signer_url, api_key, f"/api/v1/live-buff/jobs/{job_id}", "GET")
-                    j_data = j_resp.get("data") or {}
+                    j_data = cli.get_eco_live_buff_status(job_id=job_id) or {}
                 except Exception as poll_exc:
                     self.add_log("warn", f"Đọc tiến trình Cloud tạm trễ: {poll_exc}")
                     continue

@@ -98,17 +98,25 @@ function syncPresetAndChipsUI(cfg) {
     cloudPanel.style.display = eng === 'cloud_server' ? 'block' : 'none';
     localPanel.style.display = eng === 'local_sdk' ? 'block' : 'none';
   }
-  if (heroDesc) {
-    heroDesc.textContent = eng === 'cloud_server'
-      ? 'Chạy trực tiếp trên Cloud Server MinSign (Cố định 2 lượt ký / 1 mắt / 60 phút · Tối đa 500 mắt · Tự nối lại WS miễn phí)'
-      : 'Chạy cục bộ bằng nhân minsign_sdk.dll ngay trên máy tính này (uTLS OkHttp4 + WebSocket Comet)';
-  }
-
   const cEyes = Number(cfg.cloudEyes || 25);
   const cMins = Number(cfg.cloudDurationMinutes || 60);
-  const rate = Number(appState?.summary?.cloudSignsPerHour || 2);
+  const rate = Number(appState?.summary?.cloudSignsPerHour || 7);
   const perEye = Math.max(1, Math.ceil((rate * cMins) / 60.0));
   const totalSigns = cEyes * perEye;
+  if (heroDesc) {
+    heroDesc.textContent = eng === 'cloud_server'
+      ? `API Tiết Kiệm trên Cloud Server (Cố định ${rate} lượt ký / 1 mắt / 60 phút · Khuyên dùng · Giữ WebSocket liên tục & tự nối lại miễn phí)`
+      : 'Chạy cục bộ bằng nhân minsign_sdk.dll ngay trên máy tính này (uTLS OkHttp4 + WebSocket Comet)';
+  }
+  const cloudModeBtn = document.querySelector('[data-enginemode="cloud_server"]');
+  if (cloudModeBtn) {
+    cloudModeBtn.textContent = `API Tiết Kiệm (${rate} lượt/mắt/h)`;
+  }
+  document.querySelectorAll('[data-cloudsub]').forEach(el => {
+    const m = Number(el.dataset.cloudsub || 60);
+    const s = Math.max(1, Math.ceil((rate * m) / 60.0));
+    el.textContent = m === 30 ? `Chỉ ${s} lượt ký / 1 mắt` : `Cố định ${s} lượt ký / 1 mắt`;
+  });
   document.querySelectorAll('[data-cloudeyes]').forEach(c => {
     c.classList.toggle('active', Number(c.dataset.cloudeyes) === cEyes);
   });
@@ -143,7 +151,7 @@ function applyStateSnapshot(snap, incrementalLogs = false) {
     configHydrated = true;
   }
 
-  document.getElementById('hdr-sdk-ver').textContent = `minsign_sdk.dll ${snap.sdkVersion || 'v2.3.0'}`;
+  document.getElementById('hdr-sdk-ver').textContent = `minsign_sdk.dll ${snap.sdkVersion || 'v2.4.0'}`;
   document.getElementById('nav-acc-count').textContent = snap.summary.totalAccounts;
 
   // Header Key badge
