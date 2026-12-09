@@ -349,11 +349,11 @@ function healthBadgeHtml(acc) {
   return `<span class="badge badge-neutral">Chưa check SDK</span>`;
 }
 
-function maskProxy(px) {
-  if (!px) return '<span style="color:var(--ms-faint);">Theo Kho / Trực tiếp</span>';
+function maskProxy(px, maxLen = 26) {
+  if (!px) return '<span style="color:var(--ms-faint);">Kho / Trực tiếp</span>';
   const s = String(px);
-  if (s.length <= 28) return `<span class="mono">${esc(s)}</span>`;
-  return `<span class="mono" title="${esc(s)}">${esc(s.slice(0, 26))}...</span>`;
+  if (s.length <= maxLen) return `<span class="mono">${esc(s)}</span>`;
+  return `<span class="mono" title="${esc(s)}">${esc(s.slice(0, maxLen - 2))}..</span>`;
 }
 
 function renderAccountTables() {
@@ -378,8 +378,8 @@ function renderAccountTables() {
         </td>
         <td>${fieldsTagsHtml(acc)}</td>
         <td>${scoreBadgeHtml(acc)}</td>
-        <td>${maskProxy(acc.proxy)}</td>
-        <td>${runStatusBadgeHtml(acc)}</td>
+        <td>${maskProxy(acc.proxy, 19)}</td>
+        <td style="white-space:nowrap;">${runStatusBadgeHtml(acc)}</td>
       </tr>`;
     }).join('');
   }
