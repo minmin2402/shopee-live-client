@@ -1364,7 +1364,7 @@ def open_browser_app_fallback(url: str) -> None:
     for exe in candidates:
         if os.path.isfile(exe):
             try:
-                subprocess.Popen([exe, f"--app={url}", "--window-size=1420,900"])
+                subprocess.Popen([exe, f"--app={url}", "--window-size=1220,740"])
                 return
             except Exception:
                 pass
@@ -1411,11 +1411,11 @@ def main() -> None:
         import webview  # type: ignore
 
         webview.create_window(
-            "MinShopee Live Studio — SDK Client & Account Inspector",
+            "MinShopee Live — SDK v2.4.0",
             url,
-            width=1420,
-            height=900,
-            min_size=(1100, 720),
+            width=1220,
+            height=740,
+            min_size=(960, 620),
         )
         webview.start()
     except Exception as exc:

@@ -103,19 +103,17 @@ function syncPresetAndChipsUI(cfg) {
   const rate = Number(appState?.summary?.cloudSignsPerHour || 7);
   const perEye = Math.max(1, Math.ceil((rate * cMins) / 60.0));
   const totalSigns = cEyes * perEye;
-  if (heroDesc) {
-    heroDesc.textContent = eng === 'cloud_server'
-      ? `API Tiết Kiệm trên Cloud Server (Cố định ${rate} lượt ký / 1 mắt / 60 phút · Khuyên dùng · Giữ WebSocket liên tục & tự nối lại miễn phí)`
-      : 'Chạy cục bộ bằng nhân minsign_sdk.dll ngay trên máy tính này (uTLS OkHttp4 + WebSocket Comet)';
+  if (heroDesc && eng === 'cloud_server') {
+    heroDesc.innerHTML = `<span><strong>Khuyên dùng API Tiết Kiệm:</strong> Server giữ WS liên tục &amp; gói lệnh Shopee chuẩn (<span class="mono">HB_REQ 5s, Aegis</span>) &middot; ${rate} lượt/mắt/giờ.</span>`;
   }
   const cloudModeBtn = document.querySelector('[data-enginemode="cloud_server"]');
   if (cloudModeBtn) {
-    cloudModeBtn.textContent = `API Tiết Kiệm (${rate} lượt/mắt/h)`;
+    cloudModeBtn.textContent = `API Tiết Kiệm (${rate}L/h)`;
   }
   document.querySelectorAll('[data-cloudsub]').forEach(el => {
     const m = Number(el.dataset.cloudsub || 60);
     const s = Math.max(1, Math.ceil((rate * m) / 60.0));
-    el.textContent = m === 30 ? `Chỉ ${s} lượt ký / 1 mắt` : `Cố định ${s} lượt ký / 1 mắt`;
+    el.textContent = `${s}L`;
   });
   document.querySelectorAll('[data-cloudeyes]').forEach(c => {
     c.classList.toggle('active', Number(c.dataset.cloudeyes) === cEyes);
@@ -125,7 +123,8 @@ function syncPresetAndChipsUI(cfg) {
   });
   const costPill = document.getElementById('cloud-cost-pill');
   if (costPill) {
-    costPill.textContent = `Tổng: ${totalSigns.toLocaleString('vi-VN')} lượt ký (${cEyes} mắt × ${cMins}p)`;
+    costPill.style.display = eng === 'cloud_server' ? 'inline-flex' : 'none';
+    costPill.textContent = `${totalSigns.toLocaleString('vi-VN')} lượt (${cEyes} mắt × ${cMins}p)`;
   }
 
   const th = Number(cfg.concurrency || 5);
@@ -139,9 +138,10 @@ function syncPresetAndChipsUI(cfg) {
   document.getElementById('guest-count-wrap').style.display = rm === 'guest_batch' ? 'inline-flex' : 'none';
 
   const preset = cfg.presetCode || 'safe_20s';
-  document.querySelectorAll('[data-preset]').forEach(p => {
-    p.classList.toggle('active', p.dataset.preset === preset);
-  });
+  const selPreset = document.getElementById('sel-local-preset');
+  if (selPreset && preset !== 'custom') {
+    selPreset.value = preset;
+  }
 }
 
 function applyStateSnapshot(snap, incrementalLogs = false) {
@@ -151,7 +151,7 @@ function applyStateSnapshot(snap, incrementalLogs = false) {
     configHydrated = true;
   }
 
-  document.getElementById('hdr-sdk-ver').textContent = `minsign_sdk.dll ${snap.sdkVersion || 'v2.4.0'}`;
+  document.getElementById('hdr-sdk-ver').textContent = `SDK ${snap.sdkVersion || 'v2.4.0'}`;
   document.getElementById('nav-acc-count').textContent = snap.summary.totalAccounts;
 
   // Header Key badge
@@ -160,15 +160,15 @@ function applyStateSnapshot(snap, incrementalLogs = false) {
   const keyLbl = document.getElementById('hdr-key-label');
   if (!hasKey) {
     keyDot.className = 'dot-indicator warn';
-    keyLbl.textContent = 'Chưa nhập X-API-Key';
+    keyLbl.textContent = 'Chưa nhập Key';
   } else if (snap.keyInfo) {
     keyDot.className = 'dot-indicator ok';
     const bal = snap.keyInfo.balanceVnd ?? snap.keyInfo.remainingQuota ?? snap.keyInfo.remaining;
-    keyLbl.textContent = bal !== undefined ? `Key OK · Số dư: ${fmtNum(bal)}` : 'X-API-Key Hợp Lệ';
+    keyLbl.textContent = bal !== undefined ? `Key OK · ${fmtNum(bal)}` : 'Key Hợp Lệ';
   } else {
     keyDot.className = 'dot-indicator ok';
     const k = snap.config.apiKey;
-    keyLbl.textContent = `Key: ${k.slice(0, 10)}...`;
+    keyLbl.textContent = `${k.slice(0, 9)}...`;
   }
 
   // Run / Pause / Stop buttons
@@ -177,35 +177,32 @@ function applyStateSnapshot(snap, incrementalLogs = false) {
   const stopBtn = document.getElementById('btn-run-stop');
   if (!snap.summary.isRunning) {
     runBtn.className = 'btn btn-primary';
-    runLbl.textContent = 'Bắt Đầu Chạy';
+    runLbl.textContent = 'Chạy';
     stopBtn.disabled = true;
   } else if (snap.summary.isPaused) {
     runBtn.className = 'btn btn-primary is-paused';
-    runLbl.textContent = 'Tiếp Tục Chạy';
+    runLbl.textContent = 'Tiếp tục';
     stopBtn.disabled = false;
   } else {
     runBtn.className = 'btn btn-primary is-running';
-    runLbl.textContent = `Tạm Dừng (${snap.summary.activeHolders} WS)`;
+    runLbl.textContent = `Tạm dừng (${snap.summary.activeHolders})`;
     stopBtn.disabled = false;
   }
 
-  // Proxy banner
+  // Proxy badge
   const pMode = snap.config.proxyMode || 'per_account';
   const nPer = snap.config.accountsPerProxy || 3;
   const pModeMap = {
-    per_account: '1 Acc : 1 Proxy riêng',
-    group_n: `${nPer} dòng Acc : 1 Proxy`,
-    shared_pool: `Kho Proxy xoay (${(snap.config.proxyPool || []).length} dòng)`,
-    direct: 'Mạng trực tiếp (Không Proxy)'
+    per_account: '1:1 Proxy',
+    group_n: `${nPer} Acc/Proxy`,
+    shared_pool: `Kho xoay (${(snap.config.proxyPool || []).length})`,
+    direct: 'Trực tiếp'
   };
-  document.getElementById('st-proxy-mode-label').textContent = `Proxy: ${pModeMap[pMode] || pMode}`;
+  document.getElementById('st-proxy-mode-label').textContent = pModeMap[pMode] || pMode;
   const pBadge = document.getElementById('proxy-banner-badge');
-  if (pMode === 'direct') {
-    pBadge.className = 'badge badge-amber';
-    pBadge.textContent = 'MẠNG TRỰC TIẾP';
-  } else {
-    pBadge.className = 'badge badge-emerald';
-    pBadge.textContent = snap.config.bypassStreamProxy ? 'ĐANG BẬT · SPLIT-TUNNEL' : 'QUA PROXY TOÀN BỘ';
+  if (pBadge) {
+    pBadge.style.color = pMode === 'direct' ? 'var(--ms-amber)' : 'var(--ms-emerald)';
+    pBadge.textContent = pMode === 'direct' ? 'Trực tiếp' : (snap.config.bypassStreamProxy ? 'Split-Tunnel' : 'Full Proxy');
   }
 
   // Summary counts
@@ -240,7 +237,7 @@ function renderLiveMetrics(snap) {
   const strip = document.getElementById('room-info-strip');
 
   document.getElementById('m-ws-ccu').textContent = fmtNum(Math.max(snap.summary.highestWsCcu || 0, latest?.maxWsCcu || 0));
-  document.getElementById('m-active-holders').textContent = `${snap.summary.activeHolders || 0} đang giữ`;
+  document.getElementById('m-active-holders').textContent = `${snap.summary.activeHolders || 0} giữ`;
 
   const okRuns = snap.summary.successRuns || 0;
   const fbRuns = snap.summary.fallbackUid0Runs || 0;
@@ -259,10 +256,10 @@ function renderLiveMetrics(snap) {
   const badge = document.getElementById('room-status-badge');
   if (latest.isTerminate) {
     badge.className = 'badge badge-danger';
-    badge.textContent = 'ĐÃ KẾT THÚC';
+    badge.textContent = 'TẮT';
   } else {
     badge.className = 'badge badge-emerald';
-    badge.textContent = 'ĐANG PHÁT LIVE';
+    badge.textContent = 'LIVE';
   }
   document.getElementById('room-nickname').textContent = latest.nickname || 'Shopee Live';
   document.getElementById('room-sid').textContent = latest.sessionId || '—';
@@ -298,8 +295,8 @@ function renderSparkline(history) {
   }
 
   const w = 360;
-  const h = 76;
-  const padY = 6;
+  const h = 50;
+  const padY = 5;
   const ccuVals = history.map(p => Math.max(Number(p.viewerCount || 0), Number(p.maxWsCcu || 0)));
   const memVals = history.map(p => Number(p.memberCnt || 0));
 
@@ -327,9 +324,11 @@ function scoreBadgeHtml(acc) {
 }
 
 function fieldsTagsHtml(acc) {
-  const okTags = (acc.presentFields || []).slice(0, 4).map(f => `<span class="field-tag ok mono">${esc(f)}</span>`).join('');
-  const missTags = (acc.missingFields || []).slice(0, 3).map(f => `<span class="field-tag miss mono">-${esc(f)}</span>`).join('');
-  return `<div><strong style="font-size:11px;color:var(--ms-text-sec);">${esc(acc.sourceType)}</strong></div><div style="margin-top:2px;">${okTags}${missTags}</div>`;
+  const okTags = (acc.presentFields || []).slice(0, 3).map(f => `<span class="field-tag ok mono">${esc(f)}</span>`).join('');
+  const criticalMiss = (acc.missingFields || []).filter(f => f === 'SPC_ST' || f === 'SPC_U' || f === 'SPC_F').slice(0, 2);
+  const missTags = criticalMiss.map(f => `<span class="field-tag miss mono">-${esc(f)}</span>`).join('');
+  const shortSrc = String(acc.sourceType || '').replace('Web (Thiếu SPC_ST)', 'Web').replace('Web (Đủ SPC_ST)', 'Web+ST');
+  return `<span style="white-space:nowrap;"><span style="font-weight:700;font-size:10.5px;color:var(--ms-text-sec);margin-right:4px;">${esc(shortSrc)}</span>${okTags}${missTags}</span>`;
 }
 
 function runStatusBadgeHtml(acc) {
@@ -373,9 +372,9 @@ function renderAccountTables() {
       return `<tr oncontextmenu="openCtxMenu(event, '${acc.id}')">
         <td><input type="checkbox" ${checked} onchange="toggleSelectOne('${acc.id}', this.checked)"></td>
         <td class="mono" style="color:var(--ms-muted);">${i + 1}</td>
-        <td>
-          <div style="font-weight:700;">${esc(nameStr)}</div>
-          <div class="mono" style="font-size:10.75px;color:var(--ms-muted);">${acc.uid ? 'UID: ' + esc(acc.uid) : 'Thiếu UID'}</div>
+        <td style="white-space:nowrap;">
+          <span style="font-weight:700;">${esc(nameStr)}</span>
+          <span class="mono" style="font-size:10px;color:var(--ms-muted);margin-left:4px;">${acc.uid ? '#' + esc(acc.uid) : ''}</span>
         </td>
         <td>${fieldsTagsHtml(acc)}</td>
         <td>${scoreBadgeHtml(acc)}</td>
@@ -409,20 +408,20 @@ function renderAccountTables() {
         <td><input type="checkbox" ${checked} onchange="toggleSelectOne('${acc.id}', this.checked)"></td>
         <td class="mono">${i + 1}</td>
         <td><input type="checkbox" ${enChecked} onchange="toggleEnableAccount('${acc.id}', this.checked)"></td>
-        <td>
-          <div style="font-weight:700;">${esc(nameStr)}</div>
-          <div class="mono" style="font-size:10.75px;color:var(--ms-muted);">UID: ${esc(acc.uid || '—')}</div>
+        <td style="white-space:nowrap;">
+          <span style="font-weight:700;">${esc(nameStr)}</span>
+          <span class="mono" style="font-size:10px;color:var(--ms-muted);margin-left:4px;">#${esc(acc.uid || '—')}</span>
         </td>
         <td>${fieldsTagsHtml(acc)}</td>
-        <td>
+        <td style="white-space:nowrap;">
           ${scoreBadgeHtml(acc)}
-          <div style="font-size:10.75px;color:var(--ms-muted);margin-top:2px;">${esc(acc.scoreGrade)}</div>
+          <span style="font-size:10px;color:var(--ms-muted);margin-left:3px;">${esc(acc.scoreGrade)}</span>
         </td>
         <td>${healthBadgeHtml(acc)}</td>
         <td>${maskProxy(acc.proxy)}</td>
         <td>${runStatusBadgeHtml(acc)}</td>
         <td>
-          <button type="button" class="btn btn-sm" onclick="openEditAccountModal('${acc.id}')">Chi tiết</button>
+          <button type="button" class="btn btn-xs" onclick="openEditAccountModal('${acc.id}')">Sửa</button>
         </td>
       </tr>`;
     }).join('');
