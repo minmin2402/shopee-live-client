@@ -31,9 +31,9 @@
      - **Mắt xem API (`viewerCount`)**, **Tổng lượt vào phòng (`memberCnt`)**, **Lượt thả tim (`likeCnt`)** cùng độ chênh lệch **`+Δ`** so với mốc gốc ban đầu.
      - Biểu đồ đường (SVG Sparkline) trực quan hóa biến thiên mắt xem và lượt vào theo thời gian thực.
 
-4. **Điều khiển Phiên xem Live Đa luồng (`buff_live_view` SDK v2.3.0)**
-   - Tích hợp sẵn các cấu hình mẫu (Giữ WS an toàn `20s`, `35s`, Neo mắt sâu `60s` không gửi `/exit`, Lặp giữ CCU liên tục, Xem kèm Thả tim, hoặc Chế độ Guest vãng lai).
-   - Thống kê minh bạch từng tài khoản sau phiên chạy: **Giữ UID thật** hay bị **Rớt về Guest (`uid=0`)** để người dùng lọc lại Cookie ngay trên bảng.
+4. **Hai Chế độ Thực thi Linh hoạt (`Cloud Server 2 Lượt Ký/Mắt/Giờ` & `SDK Cục Bộ DLL`)**
+   - **Chế độ Cloud Server (`/api/v1/live-buff/*` — Mặc định khuyên dùng)**: Gửi Cookie & Proxy lên máy chủ MinSign để tự động ký nội bộ và giữ kết nối WebSocket thực suốt 30–240 phút với chi phí siêu tiết kiệm chỉ **2 lượt ký / 1 mắt / 60 phút** (`30 phút = 1 lượt/mắt`), tối đa **500 mắt đồng thời**, tự động nối lại miễn phí nếu rớt mạng và tự hoàn lượt nếu phòng Live đã kết thúc.
+   - **Chế độ SDK Cục bộ (`buff_live_view` SDK v2.3.0)**: Chạy trực tiếp từ máy tính qua `minsign_sdk.dll` với đầy đủ các Preset giữ WS an toàn, lặp CCU hoặc Guest vãng lai, thống kê minh bạch từng tài khoản giữ UID thật hay rớt `uid=0`.
 
 ---
 

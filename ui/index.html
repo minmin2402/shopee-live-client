@@ -78,12 +78,15 @@
           </div>
 
           <!-- Active Module Hero Card -->
-          <div class="ms-mode-hero">
+          <div class="ms-mode-hero" style="flex-wrap:wrap;">
             <div>
               <div style="font-size:13.75px;font-weight:800;color:var(--ms-text);">1. Shopee Live Session &amp; Realtime CCU Studio</div>
-              <div style="font-size:11.75px;color:var(--ms-muted);">Kết nối WebSocket thực &middot; Chấm điểm Cookie giữ UID thật không rớt Guest &middot; Đếm chỉ số phòng Live thời gian thực</div>
+              <div id="hero-engine-desc" style="font-size:11.75px;color:var(--ms-muted);">Chạy trực tiếp trên Cloud Server MinSign (Cố định 2 lượt ký / 1 mắt / 60 phút &middot; Tối đa 500 mắt &middot; Tự nối lại WS miễn phí)</div>
             </div>
-            <span class="badge badge-accent">SDK NATIVE C-ABI</span>
+            <div class="seg-group">
+              <button type="button" class="seg-btn active" data-enginemode="cloud_server" onclick="setEngineMode('cloud_server')">Cloud Server (2 lượt/mắt/h)</button>
+              <button type="button" class="seg-btn" data-enginemode="local_sdk" onclick="setEngineMode('local_sdk')">SDK Cục Bộ (DLL)</button>
+            </div>
           </div>
 
           <!-- BƯỚC 1: PHÒNG LIVE MỤC TIÊU -->
@@ -137,6 +140,64 @@
 
           <!-- BƯỚC 2: SỐ LUỒNG & NHỊP GIỮ MẮT -->
           <div class="ms-card">
+            <!-- BƯỚC 2A: GIAO DIỆN CLOUD SERVER (SIÊU TIẾT KIỆM 2 LƯỢT KÝ / MẮT / GIỜ) -->
+            <div id="step2-cloud-panel">
+              <div class="card-head-row" style="margin-bottom:10px;">
+                <div>
+                  <div class="step-eyebrow">Bước 2 &middot; Số Mắt Cloud &amp; Thời Lượng Giữ</div>
+                  <h2 class="card-h2" style="margin-bottom:0;">Chọn số mắt đồng thời trên Cloud (1&ndash;500 mắt) &amp; thời gian duy trì</h2>
+                </div>
+                <span id="cloud-cost-pill" class="badge badge-accent mono" style="font-size:11.5px;padding:4px 11px;">Tổng: 50 lượt ký (25 mắt &times; 60p)</span>
+              </div>
+
+              <div class="chip-row">
+                <button type="button" class="num-chip" data-cloudeyes="10" onclick="pickCloudEyes(10)">10</button>
+                <button type="button" class="num-chip active" data-cloudeyes="25" onclick="pickCloudEyes(25)">25</button>
+                <button type="button" class="num-chip" data-cloudeyes="50" onclick="pickCloudEyes(50)">50</button>
+                <button type="button" class="num-chip" data-cloudeyes="100" onclick="pickCloudEyes(100)">100</button>
+                <button type="button" class="num-chip" data-cloudeyes="200" onclick="pickCloudEyes(200)">200</button>
+                <button type="button" class="num-chip" data-cloudeyes="500" onclick="pickCloudEyes(500)">500</button>
+                <div style="display:inline-flex;align-items:center;gap:6px;margin-left:6px;">
+                  <input type="number" id="inp-cloud-eyes" class="input mono" style="width:82px;height:31px;font-weight:700;" min="1" max="500" value="25" onchange="saveQuickConfig()">
+                  <span style="font-size:12px;color:var(--ms-muted);">mắt đồng thời</span>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin-left:10px;font-size:12px;cursor:pointer;">
+                  <input type="checkbox" id="chk-cloud-guest-fill" checked onchange="saveQuickConfig()">
+                  <span>Tự bù mắt Guest nếu thiếu Cookie</span>
+                </label>
+              </div>
+
+              <div class="preset-grid">
+                <button type="button" class="preset-card" data-cloudmins="30" onclick="pickCloudDuration(30)">
+                  <span class="preset-title">Duy trì 30 phút</span>
+                  <span class="preset-sub">Chỉ 1 lượt ký / 1 mắt</span>
+                </button>
+                <button type="button" class="preset-card active" data-cloudmins="60" onclick="pickCloudDuration(60)">
+                  <span class="preset-title">Duy trì 60 phút (1 giờ)</span>
+                  <span class="preset-sub">Cố định 2 lượt ký / 1 mắt</span>
+                </button>
+                <button type="button" class="preset-card" data-cloudmins="90" onclick="pickCloudDuration(90)">
+                  <span class="preset-title">Duy trì 90 phút (1.5 giờ)</span>
+                  <span class="preset-sub">Cố định 3 lượt ký / 1 mắt</span>
+                </button>
+                <button type="button" class="preset-card" data-cloudmins="120" onclick="pickCloudDuration(120)">
+                  <span class="preset-title">Duy trì 120 phút (2 giờ)</span>
+                  <span class="preset-sub">Cố định 4 lượt ký / 1 mắt</span>
+                </button>
+                <button type="button" class="preset-card" data-cloudmins="180" onclick="pickCloudDuration(180)">
+                  <span class="preset-title emerald">Duy trì 180 phút (3 giờ)</span>
+                  <span class="preset-sub">Cố định 6 lượt ký / 1 mắt</span>
+                </button>
+                <button type="button" class="preset-card" data-cloudmins="240" onclick="pickCloudDuration(240)">
+                  <span class="preset-title">Duy trì 240 phút (4 giờ)</span>
+                  <span class="preset-sub">Cố định 8 lượt ký / 1 mắt</span>
+                </button>
+              </div>
+              <input type="hidden" id="inp-cloud-mins" value="60">
+            </div>
+
+            <!-- BƯỚC 2B: GIAO DIỆN CHẠY CỤC BỘ QUA MINSIGN_SDK.DLL -->
+            <div id="step2-local-panel" style="display:none;">
             <div class="card-head-row" style="margin-bottom:10px;">
               <div>
                 <div class="step-eyebrow">Bước 2 &middot; Số Luồng &amp; Nhịp Giữ Phiên</div>
@@ -199,6 +260,7 @@
                 <span class="preset-title" style="color:var(--ms-accent);">Guest vãng lai (Không Cookie)</span>
                 <span class="preset-sub">Tự sinh thiết bị mới &middot; Cần Proxy xoay</span>
               </button>
+            </div>
             </div>
           </div>
 

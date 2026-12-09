@@ -14,6 +14,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -42,10 +44,14 @@ VAULT_PATH = DATA_DIR / "devices_vault.json"
 DEFAULT_CONFIG: Dict[str, Any] = {
     "apiKey": "",
     "signerUrl": "https://vip-sign.minmintool.site",
+    "engineMode": "cloud_server",   # cloud_server (2 signs/eye/hour on server) | local_sdk (minsign_sdk.dll)
+    "cloudEyes": 25,
+    "cloudDurationMinutes": 60,
+    "allowGuestFill": True,
     "country": "VN",
     "liveTarget": "",
     "concurrency": 5,
-    "watchSeconds": 20,
+    "watchSeconds": 60,
     "presetCode": "safe_20s",
     "simulateWait": True,
     "connectWs": True,
@@ -165,6 +171,8 @@ class LiveClientAppState:
         self.session_fallback_uid0: int = 0
         self.session_failed: int = 0
         self.highest_ws_ccu: int = 0
+        self.active_cloud_job_id: str = ""
+        self.cloud_signs_per_hour: int = 2
 
         self._load_persisted()
         self.add_log("ok", f"Đã kết nối nhân MinSign Native SDK ({self.sdk_version}).")
@@ -309,6 +317,8 @@ class LiveClientAppState:
                     "fallbackUid0Runs": self.session_fallback_uid0,
                     "failedRuns": self.session_failed,
                     "highestWsCcu": self.highest_ws_ccu,
+                    "activeCloudJobId": self.active_cloud_job_id,
+                    "cloudSignsPerHour": self.cloud_signs_per_hour,
                 },
                 "liveMonitor": {
                     "isMonitoring": self.is_monitoring,
@@ -324,7 +334,7 @@ class LiveClientAppState:
         if not isinstance(patch, dict):
             return
         with self._lock:
-            str_keys = ("apiKey", "signerUrl", "country", "liveTarget", "presetCode", "runMode", "proxyMode", "monitorProxy")
+            str_keys = ("apiKey", "signerUrl", "engineMode", "country", "liveTarget", "presetCode", "runMode", "proxyMode", "monitorProxy")
             for k in str_keys:
                 if k in patch and patch[k] is not None:
                     val = str(patch[k]).strip()
@@ -335,8 +345,10 @@ class LiveClientAppState:
                     self.config[k] = val
 
             int_bounds = {
+                "cloudEyes": (1, 500),
+                "cloudDurationMinutes": (15, 720),
                 "concurrency": (1, 100),
-                "watchSeconds": (5, 600),
+                "watchSeconds": (5, 3600),
                 "likeCount": (1, 20),
                 "guestCount": (1, 500),
                 "accountsPerProxy": (1, 500),
@@ -350,6 +362,7 @@ class LiveClientAppState:
                         pass
 
             bool_keys = (
+                "allowGuestFill",
                 "simulateWait",
                 "connectWs",
                 "pullStream",
@@ -761,10 +774,15 @@ class LiveClientAppState:
             if not str(self.config.get("apiKey") or "").strip():
                 raise ValueError("Vui lòng điền mã X-API-Key trước khi chạy.")
 
+            is_cloud = str(self.config.get("engineMode") or "cloud_server") == "cloud_server"
             guest_mode = self.config.get("runMode") == "guest_batch"
             enabled_accs = [a for a in self.accounts if a["enabled"]]
-            if not guest_mode and not enabled_accs:
+            if not is_cloud and not guest_mode and not enabled_accs:
                 raise ValueError("Chưa có tài khoản Cookie nào đang bật. Hãy thêm Cookie ở Bước 3 hoặc chọn chế độ Guest.")
+            if is_cloud:
+                has_px = bool(self.config.get("proxyPool")) or any(bool(a.get("proxy")) for a in enabled_accs)
+                if not has_px:
+                    raise ValueError("Chế độ Cloud Server bắt buộc có ít nhất 1 Proxy (thêm ở Kho Proxy Tab 3 hoặc gán Proxy cho Cookie ở Bước 3).")
 
             self.is_running = True
             self.is_paused = False
@@ -774,15 +792,189 @@ class LiveClientAppState:
             self.session_failed = 0
             self.highest_ws_ccu = 0
 
-        threading.Thread(target=self._run_orchestrator, daemon=True).start()
+        target_fn = self._run_cloud_orchestrator if is_cloud else self._run_orchestrator
+        threading.Thread(target=target_fn, daemon=True).start()
 
     def stop_run(self) -> None:
+        cloud_job_id = ""
+        api_key = ""
+        signer_url = ""
         with self._lock:
             if not self.is_running:
                 return
             self.is_paused = False
             self._run_stop.set()
-        self.add_log("warn", "Đang dừng phiên chạy (chờ các kết nối hiện tại đóng sạch)...")
+            cloud_job_id = self.active_cloud_job_id
+            api_key = str(self.config.get("apiKey") or "").strip()
+            signer_url = str(self.config.get("signerUrl") or "https://vip-sign.minmintool.site").rstrip("/")
+        if cloud_job_id and api_key:
+            self.add_log("warn", f"Đang gửi lệnh dừng Job Cloud {cloud_job_id} lên máy chủ...")
+            threading.Thread(target=lambda: self._cloud_http_call(signer_url, api_key, f"/api/v1/live-buff/jobs/{cloud_job_id}/stop", "POST", {}), daemon=True).start()
+        else:
+            self.add_log("warn", "Đang dừng phiên chạy (chờ các kết nối hiện tại đóng sạch)...")
+
+    def _cloud_http_call(self, signer_url: str, api_key: str, path: str, method: str = "GET", payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        url = f"{signer_url}{path}"
+        data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(
+            url,
+            data=data_bytes,
+            method=method,
+            headers={
+                "X-API-Key": api_key,
+                "Content-Type": "application/json",
+                "User-Agent": "MinShopee-Live-Client/1.1",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+                return raw
+        except urllib.error.HTTPError as he:
+            err_body = he.read().decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(err_body)
+                msg = parsed.get("message") or parsed.get("error") or err_body
+            except Exception:
+                msg = err_body or f"HTTP {he.code}"
+            raise RuntimeError(str(msg))
+
+    def _run_cloud_orchestrator(self) -> None:
+        seen_log_count = 0
+        try:
+            with self._lock:
+                cfg = dict(self.config)
+                enabled_accs = [a for a in self.accounts if a["enabled"]]
+            signer_url = str(cfg.get("signerUrl") or "https://vip-sign.minmintool.site").rstrip("/")
+            api_key = str(cfg.get("apiKey") or "").strip()
+
+            cookie_lines: List[str] = []
+            for a in enabled_accs:
+                ev = evaluate_cookie(a["rawCookie"], health_state=a.get("healthState", "unchecked"))
+                ck = ev["normalizedCookie"]
+                px = str(a.get("proxy") or "").strip()
+                lbl = str(a.get("label") or a.get("username") or "").strip()
+                if lbl and px:
+                    cookie_lines.append(f"{lbl} | {ck} | {px}")
+                elif px:
+                    cookie_lines.append(f"{ck} | {px}")
+                else:
+                    cookie_lines.append(ck)
+
+            start_body = {
+                "liveUrl": str(cfg.get("liveTarget") or "").strip(),
+                "country": str(cfg.get("country") or "VN"),
+                "viewerCount": int(cfg.get("cloudEyes") or 25),
+                "durationMinutes": int(cfg.get("cloudDurationMinutes") or 60),
+                "cookies": cookie_lines,
+                "proxies": list(cfg.get("proxyPool") or []),
+                "proxyMode": "shared_pool" if cfg.get("proxyMode") == "direct" else str(cfg.get("proxyMode") or "per_account"),
+                "accountsPerProxy": int(cfg.get("accountsPerProxy") or 3),
+                "allowGuestFill": bool(cfg.get("allowGuestFill", True)),
+                "sendLike": bool(cfg.get("sendLike", False)),
+            }
+
+            self.add_log("info", f"Đang gửi yêu cầu khởi chạy Cloud Live Pool ({start_body['viewerCount']} mắt × {start_body['durationMinutes']} phút)...")
+            res = self._cloud_http_call(signer_url, api_key, "/api/v1/live-buff/start", "POST", start_body)
+            job = (res.get("data") or {}).get("job") or {}
+            job_id = str(job.get("jobId") or "")
+            if not job_id:
+                raise RuntimeError("Máy chủ Cloud không trả về mã jobId hợp lệ.")
+
+            with self._lock:
+                self.active_cloud_job_id = job_id
+                self.cloud_signs_per_hour = int(job.get("signsPerViewerHour") or 2)
+                for a in enabled_accs[: int(job.get("targetEyes") or 0)]:
+                    a["runState"] = "running"
+                    a["runSummary"] = f"Cloud #{job_id} ({job.get('durationMinutes')}p)"
+
+            self.add_log(
+                "ok",
+                f"Đã chạy Cloud Job {job_id}: {job.get('targetEyes')} mắt × {job.get('durationMinutes')} phút (Chỉ tốn {job.get('totalSignsCharged')} lượt ký).",
+            )
+
+            while not self._run_stop.is_set():
+                if self._run_stop.wait(2.5):
+                    break
+                try:
+                    j_resp = self._cloud_http_call(signer_url, api_key, f"/api/v1/live-buff/jobs/{job_id}", "GET")
+                    j_data = j_resp.get("data") or {}
+                except Exception as poll_exc:
+                    self.add_log("warn", f"Đọc tiến trình Cloud tạm trễ: {poll_exc}")
+                    continue
+
+                j_logs = j_data.get("logs") or []
+                if len(j_logs) > seen_log_count:
+                    for lg in j_logs[seen_log_count:]:
+                        lv = str(lg.get("level") or "INFO").upper()
+                        mapped = "ok" if lv == "SUCCESS" else ("warn" if lv == "WARN" else ("error" if lv == "ERROR" else "info"))
+                        self.add_log(mapped, f"[{job_id}] {lg.get('message')}")
+                    seen_log_count = len(j_logs)
+
+                act_ws = int(j_data.get("activeWs") or 0)
+                real_ws = int(j_data.get("realUidWs") or 0)
+                guest_ws = int(j_data.get("guestFallbackWs") or 0)
+                fail_sl = int(j_data.get("failedSlots") or 0)
+                max_ccu = int(j_data.get("maxWsCcu") or 0)
+                vc = int(j_data.get("viewerCount") or 0)
+                mc = int(j_data.get("memberCnt") or 0)
+                lc = int(j_data.get("likeCnt") or 0)
+                sid = str(j_data.get("sessionId") or "")
+
+                with self._lock:
+                    self.active_holders = act_ws
+                    self.session_success = max(self.session_success, real_ws + guest_ws, int(j_data.get("peakActiveWs") or 0))
+                    self.session_fallback_uid0 = guest_ws
+                    self.session_failed = fail_sl
+                    if max_ccu > self.highest_ws_ccu:
+                        self.highest_ws_ccu = max_ccu
+
+                    if sid or vc > 0 or mc > 0:
+                        if self.baseline_metric is None:
+                            self.baseline_metric = {"time": now_hms(), "sessionId": sid, "viewerCount": vc, "memberCnt": mc, "likeCnt": lc}
+                        base = self.baseline_metric
+                        snap = {
+                            "time": now_hms(),
+                            "timestampMs": int(time.time() * 1000),
+                            "sessionId": sid,
+                            "roomId": str(j_data.get("roomId") or ""),
+                            "title": str(j_data.get("title") or ""),
+                            "nickname": str(j_data.get("nickname") or "Cloud Live"),
+                            "country": str(j_data.get("country") or "VN"),
+                            "isTerminate": bool(j_data.get("isTerminate")),
+                            "status": 2 if j_data.get("isTerminate") else 1,
+                            "viewerCount": vc,
+                            "memberCnt": mc,
+                            "likeCnt": lc,
+                            "maxWsCcu": max(self.highest_ws_ccu, vc),
+                            "activeSdkHolders": act_ws,
+                            "deltaViewer": vc - int(base.get("viewerCount") or 0),
+                            "deltaMember": mc - int(base.get("memberCnt") or 0),
+                            "deltaLike": lc - int(base.get("likeCnt") or 0),
+                            "source": "cloud",
+                        }
+                        self.latest_metric = snap
+                        self.live_history.append(snap)
+                        if len(self.live_history) > 120:
+                            self.live_history = self.live_history[-120:]
+
+                st_code = str(j_data.get("status") or "RUNNING").upper()
+                if st_code != "RUNNING":
+                    self.add_log("ok", f"Job Cloud {job_id} kết thúc với trạng thái: {st_code} ({j_data.get('stopReason') or 'Hoàn tất'}).")
+                    break
+        except Exception as exc:
+            self.add_log("error", f"Cloud Live Buff dừng do lỗi: {exc}")
+        finally:
+            with self._lock:
+                self.is_running = False
+                self.is_paused = False
+                self.active_holders = 0
+                self.active_cloud_job_id = ""
+                for a in self.accounts:
+                    if a.get("runState") == "running":
+                        a["runState"] = "ok"
+                        a["runSummary"] = "Hoàn tất Cloud"
+                self._save_accounts_locked()
 
     def _run_orchestrator(self) -> None:
         auto_mon = False
