@@ -50,10 +50,6 @@ class MinSignClient:
         "MinSign_GetAffiliateBilling",
         "MinSign_GetProductCreatorVideos",
         "MinSign_CheckProductVideoAndLive",
-        "MinSign_StartEcoLiveBuff",
-        "MinSign_GetEcoLiveBuffStatus",
-        "MinSign_StopEcoLiveBuff",
-        "MinSign_ScoreLiveCookies",
     )
 
     def __init__(
@@ -1670,112 +1666,6 @@ class MinSignClient:
             "MinSign_CheckProductVideoAndLive",
             "check_product_video_live",
             payload,
-        )["data"]
-
-    # =========================================================================
-    # Group 9: API Tiet Kiem — Cloud Shopee Live Viewer Pool (7 signs/eye/hour)
-    # =========================================================================
-
-    def start_eco_live_buff(
-        self,
-        live_url: str = "",
-        session_id: str = "",
-        viewer_count: int = 0,
-        duration_minutes: int = 60,
-        country: str = "VN",
-        cookie: str = "",
-        cookies: Optional[List[str]] = None,
-        cookies_text: str = "",
-        proxy: str = "",
-        proxies: Optional[List[str]] = None,
-        proxies_text: str = "",
-        proxy_mode: str = "per_account",
-        accounts_per_proxy: int = 3,
-        allow_guest_fill: Optional[bool] = False,
-        send_like: bool = False,
-        pull_initial_stream: bool = True,
-        wait_until_done: bool = False,
-        poll_interval_ms: int = 4000,
-    ) -> Dict[str, Any]:
-        """Start an Eco Cloud Shopee Live Viewer Pool job (fixed 7 signs / 1 eye / 60 minutes).
-
-        Strict 1 Cookie = 1 Viewer rule (no Guest padding): omit viewer_count (or pass 0) to run all
-        provided cookies, or pass viewer_count <= len(cookies).
-        """
-        payload: Dict[str, Any] = {
-            "liveUrl": live_url,
-            "sessionId": str(session_id or ""),
-            "viewerCount": int(viewer_count or 0),
-            "durationMinutes": int(duration_minutes or 60),
-            "country": country,
-            "cookie": cookie,
-            "cookies": cookies or [],
-            "cookiesText": cookies_text,
-            "proxy": proxy,
-            "proxies": proxies or [],
-            "proxiesText": proxies_text,
-            "proxyMode": proxy_mode,
-            "accountsPerProxy": int(accounts_per_proxy or 3),
-            "allowGuestFill": False,
-            "sendLike": bool(send_like),
-            "pullInitialStream": bool(pull_initial_stream),
-            "waitUntilDone": bool(wait_until_done),
-            "pollIntervalMs": int(poll_interval_ms or 4000),
-        }
-        return self._call_export(
-            "MinSign_StartEcoLiveBuff",
-            "start_eco_live_buff",
-            payload,
-        )["data"]
-
-    def get_eco_live_buff_status(
-        self,
-        job_id: str = "",
-        config_only: bool = False,
-    ) -> Dict[str, Any]:
-        """Query realtime status of an Eco Cloud Live Buff job (or list all jobs / pricing config)."""
-        return self._call_export(
-            "MinSign_GetEcoLiveBuffStatus",
-            "get_eco_live_buff_status",
-            {
-                "jobId": str(job_id or ""),
-                "configOnly": bool(config_only),
-            },
-        )["data"]
-
-    def stop_eco_live_buff(self, job_id: str) -> Dict[str, Any]:
-        """Immediately stop a running Eco Cloud Live Buff job on the server."""
-        return self._call_export(
-            "MinSign_StopEcoLiveBuff",
-            "stop_eco_live_buff",
-            {"jobId": str(job_id or "")},
-        )["data"]
-
-    def score_live_cookies(
-        self,
-        cookie: str = "",
-        cookies: Optional[List[str]] = None,
-        cookies_text: str = "",
-        proxy: str = "",
-        proxies: Optional[List[str]] = None,
-        proxies_text: str = "",
-        proxy_mode: str = "per_account",
-        accounts_per_proxy: int = 3,
-    ) -> Dict[str, Any]:
-        """Score Shopee Mobile/Web cookies (0-100 pts, SPC_ST/SPC_F/SPC_U check) and preview Proxy grouping (0 signs)."""
-        return self._call_export(
-            "MinSign_ScoreLiveCookies",
-            "score_live_cookies",
-            {
-                "cookie": cookie,
-                "cookies": cookies or [],
-                "cookiesText": cookies_text,
-                "proxy": proxy,
-                "proxies": proxies or [],
-                "proxiesText": proxies_text,
-                "proxyMode": proxy_mode,
-                "accountsPerProxy": int(accounts_per_proxy or 3),
-            },
         )["data"]
 
     # =========================================================================

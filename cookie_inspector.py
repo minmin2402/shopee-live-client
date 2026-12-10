@@ -7,6 +7,102 @@ import json
 from typing import Any, Dict, List, Tuple
 
 
+_MOBILE_WEB_POISON_COOKIES = {
+    "ac_cert_d",
+    "_qpwsdcxhzqa",
+    "rec7ilp4q",
+    "rec_t_id",
+    "shopee_webunique_ccd",
+    "spc_sec_si",
+    "sense_sa_r",
+    "_sapid",
+    "spc_sc_main_shop_sa_ud",
+    "spc_sc_session",
+    "spc_cds",
+    "spc_cds_chat",
+    "sc_dfp",
+    "ca_gen_id",
+    "_fbp",
+    "_ga",
+    "_gcl_au",
+    "_gcl_aw",
+    "_gcl_gs",
+    "_med",
+    "ds",
+    "ssr-tz",
+    "spc_stk",
+    "spc_ec",
+    "_uetsid",
+    "_uetvid",
+    "amp_token",
+    "cto_bundle",
+}
+
+_MOBILE_WEB_POISON_PREFIXES = (
+    "_ga_",
+    "_hj",
+    "_gcl_",
+    "_uet",
+    "amp_",
+    "_pk_",
+    "_clck",
+    "_clsk",
+)
+
+
+def _is_mobile_web_poison_key(key: str) -> bool:
+    kl = (key or "").strip().lower()
+    if not kl or kl in _MOBILE_WEB_POISON_COOKIES:
+        return True
+    return any(kl.startswith(pfx) for pfx in _MOBILE_WEB_POISON_PREFIXES)
+
+
+def sanitize_cookie_for_android_mobile(kv: Dict[str, str], order: List[str], spc_u: str) -> str:
+    """
+    Convert any Shopee cookie (Web Browser with SPC_ST or App Mobile) into a clean
+    Android Mobile Beeshop cookie header ready for OkHttp4 + Aegis Live endpoints.
+    """
+    rebuilt: List[str] = []
+    seen_lower = set()
+    lang_val = "vi"
+    for k in order:
+        if k.lower() == "language" and kv.get(k, "").strip():
+            lang_val = kv[k].strip()
+            break
+
+    mobile_ua = f"Shopee%20Android%20Beeshop%20locale%2F{lang_val}%20version%3D38338%20appver%3D38338"
+
+    for k in order:
+        kl = k.lower()
+        if kl in seen_lower or _is_mobile_web_poison_key(k):
+            continue
+        seen_lower.add(kl)
+        if kl == "spc_u" and _is_numeric_uid(spc_u):
+            rebuilt.append(f"SPC_U={spc_u}")
+        elif kl == "ua":
+            val = (kv.get(k, "") or "").strip()
+            low_ua = val.lower()
+            if not val or "mozilla" in low_ua or "chrome" in low_ua or "safari" in low_ua or "shopee" not in low_ua:
+                rebuilt.append(f"UA={mobile_ua}")
+            else:
+                rebuilt.append(f"UA={val}")
+        else:
+            rebuilt.append(f"{k}={kv.get(k, '')}")
+
+    if "language" not in seen_lower:
+        rebuilt.append(f"language={lang_val}")
+    if "shopee_app_version" not in seen_lower:
+        rebuilt.append("shopee_app_version=38338")
+    if "spc_rnbv" not in seen_lower:
+        rebuilt.append("SPC_RNBV=7023009")
+    if "shopee_rn_bundle_version" not in seen_lower:
+        rebuilt.append("shopee_rn_bundle_version=7023009")
+    if "ua" not in seen_lower:
+        rebuilt.append(f"UA={mobile_ua}")
+
+    return "; ".join(rebuilt)
+
+
 def _is_numeric_uid(val: str) -> bool:
     s = (val or "").strip()
     if not s or s in ("-", "0"):
@@ -104,19 +200,7 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
             order.append("SPC_U")
         auto_patched_uid = True
 
-    rebuilt: List[str] = []
-    seen_lower = set()
-    for k in order:
-        kl = k.lower()
-        if kl in seen_lower:
-            continue
-        seen_lower.add(kl)
-        if kl == "spc_u" and _is_numeric_uid(spc_u):
-            rebuilt.append(f"SPC_U={spc_u}")
-        else:
-            rebuilt.append(f"{k}={kv.get(k, '')}")
-
-    normalized_cookie = "; ".join(rebuilt)
+    normalized_cookie = sanitize_cookie_for_android_mobile(kv, order, spc_u)
 
     has_spc_st = bool(spc_st) and spc_st != "-" and len(spc_st) > 20
     has_valid_uid = _is_numeric_uid(spc_u)
@@ -186,20 +270,17 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
         or (bool(spc_ec) and spc_ec != "-")
     )
     has_mobile_markers = has_true_mobile_auth or (not has_web_markers and "shopee_app_version" in lower_keys)
-    is_web_only_session = has_web_markers and not has_true_mobile_auth
+    is_web_with_st = has_web_markers and not has_true_mobile_auth and has_spc_st
 
     if has_true_mobile_auth or has_mobile_markers:
         source_type = "App Mobile"
     elif has_web_markers:
-        source_type = "Web+ST (Cần App)" if has_spc_st else "Web (Thiếu SPC_ST)"
+        source_type = "Web+ST (Android)" if has_spc_st else "Web (Thiếu SPC_ST)"
     else:
         source_type = "Cookie Chuẩn" if has_spc_st else "Thiếu Phiên"
 
-    if is_web_only_session and score > 62:
-        score = 62
-
     structure_score = max(0, min(100, score))
-    ready_for_uid = has_spc_st and has_valid_uid and not is_web_only_session
+    ready_for_uid = has_spc_st and has_valid_uid
 
     if health_state == "dead":
         effective_score = 0
@@ -210,8 +291,8 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
             grade = "Thiếu SPC_ST (Rớt uid=0)"
         elif not has_valid_uid:
             grade = "Thiếu UID (Rớt uid=0)"
-        elif is_web_only_session:
-            grade = "Cookie Web (Khó lên mắt)"
+        elif is_web_with_st:
+            grade = "Chuẩn Live (Auto Android)" if effective_score >= 85 else "Đủ Trường (Auto Android)"
         elif effective_score >= 85:
             grade = "Chuẩn Live Mobile"
         else:
@@ -222,8 +303,8 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
         notes.append("Thiếu SPC_ST: Kết nối WS dễ bị 401 và hạ về Guest uid=0.")
     if not has_valid_uid:
         notes.append("Thiếu SPC_U số: Không định danh được UID tài khoản.")
-    if is_web_only_session:
-        notes.append("Cookie Trình duyệt Web (thiếu shopee_token App Mobile): Shopee Live thường không cộng mắt cho phiên Web — hãy dùng Cookie App Mobile!")
+    if is_web_with_st:
+        notes.append("Cookie Web đủ SPC_ST: Đã tự động lọc trường Web & gắn Full Header/UA Android Mobile giữ UID thật.")
     if auto_patched_uid:
         notes.append(f"Đã tự động vá SPC_U={spc_u} từ userid.")
     if not has_spc_f:

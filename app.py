@@ -952,11 +952,11 @@ class LiveClientAppState:
             selected_cookies = cookie_lines[:v_cnt]
             d_mins = int(cfg.get("cloudDurationMinutes") or 60)
 
-            web_only_cnt = sum(1 for a in enabled_accs[:v_cnt] if "Web+ST" in str(a.get("sourceType") or ""))
-            if web_only_cnt > 0:
+            web_st_cnt = sum(1 for a in enabled_accs[:v_cnt] if "Web+ST" in str(a.get("sourceType") or ""))
+            if web_st_cnt > 0:
                 self.add_log(
-                    "warn",
-                    f"Cảnh báo: Có {web_only_cnt}/{v_cnt} Cookie là phiên Trình duyệt Web (thiếu shopee_token App Mobile) — Shopee Live thường không cộng mắt cho Cookie Web, khuyên dùng Cookie App Mobile!",
+                    "info",
+                    f"Đã tự động chuyển đổi {web_st_cnt}/{v_cnt} Cookie Web+ST sang định dạng Android Mobile (lọc sạch trường Web & gắn Header/UA Android).",
                 )
 
             self.add_log("info", f"Đang gọi API Tiết Kiệm (start_eco_live_buff): {v_cnt} mắt ({v_cnt}/{len(cookie_lines)} Cookie, 1:1 không bù Guest) × {d_mins} phút...")

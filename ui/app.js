@@ -371,7 +371,7 @@ function fieldsTagsHtml(acc) {
   const okTags = (acc.presentFields || []).slice(0, 3).map(f => `<span class="field-tag ok mono">${esc(f)}</span>`).join('');
   const criticalMiss = (acc.missingFields || []).filter(f => f === 'SPC_ST' || f === 'SPC_U' || f === 'SPC_F').slice(0, 2);
   const missTags = criticalMiss.map(f => `<span class="field-tag miss mono">-${esc(f)}</span>`).join('');
-  const shortSrc = String(acc.sourceType || '').replace('Web (Thiếu SPC_ST)', 'Web').replace('Web (Đủ SPC_ST)', 'Web+ST');
+  const shortSrc = String(acc.sourceType || '').replace('Web (Thiếu SPC_ST)', 'Web').replace('Web+ST (Android)', 'Web+ST').replace('Web (Đủ SPC_ST)', 'Web+ST');
   return `<span style="white-space:nowrap;"><span style="font-weight:700;font-size:10.5px;color:var(--ms-text-sec);margin-right:4px;">${esc(shortSrc)}</span>${okTags}${missTags}</span>`;
 }
 
