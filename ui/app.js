@@ -310,18 +310,19 @@ function renderLiveMetrics(snap) {
   document.getElementById('room-title').textContent = latest.title || '(Không có tiêu đề)';
   document.getElementById('room-updated-at').textContent = latest.time || '—';
 
+  const baseObj = snap.liveMonitor.baseline || {};
   document.getElementById('m-viewer-cnt').textContent = fmtNum(latest.viewerCount);
-  document.getElementById('m-member-cnt').textContent = fmtNum(latest.memberCnt);
+  const elBaseCnt = document.getElementById('m-base-cnt');
+  if (elBaseCnt) elBaseCnt.textContent = fmtNum(baseObj.viewerCount ?? latest.viewerCount);
+  const elBaseTime = document.getElementById('m-base-time');
+  if (elBaseTime) elBaseTime.textContent = baseObj.time || 'mốc gốc';
   document.getElementById('m-like-cnt').textContent = fmtNum(latest.likeCnt);
 
   const dv = fmtDelta(latest.deltaViewer);
-  const dm = fmtDelta(latest.deltaMember);
   const dl = fmtDelta(latest.deltaLike);
 
   const elDv = document.getElementById('m-viewer-delta');
   elDv.textContent = dv.txt; elDv.className = dv.cls;
-  const elDm = document.getElementById('m-member-delta');
-  elDm.textContent = dm.txt; elDm.className = dm.cls;
   const elDl = document.getElementById('m-like-delta');
   elDl.textContent = dl.txt; elDl.className = dl.cls;
 
@@ -342,7 +343,7 @@ function renderSparkline(history) {
   const h = 50;
   const padY = 5;
   const ccuVals = history.map(p => Math.max(Number(p.viewerCount || 0), Number(p.maxWsCcu || 0)));
-  const memVals = history.map(p => Number(p.memberCnt || 0));
+  const holdVals = history.map(p => Number(p.activeSdkHolders || 0));
 
   const buildPts = (vals) => {
     const minV = Math.min(...vals);
@@ -356,7 +357,7 @@ function renderSparkline(history) {
   };
 
   ccuLine.setAttribute('points', buildPts(ccuVals));
-  memLine.setAttribute('points', buildPts(memVals));
+  memLine.setAttribute('points', buildPts(holdVals));
 }
 
 function scoreBadgeHtml(acc) {

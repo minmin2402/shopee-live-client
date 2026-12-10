@@ -67,7 +67,7 @@
                 <span>Phòng Live &amp; Cấu Hình Chạy</span>
               </div>
               <div style="display:flex;align-items:center;gap:6px;">
-                <span id="cloud-cost-pill" class="badge badge-accent mono">175 lượt (25 mắt &times; 60p)</span>
+                <span id="cloud-cost-pill" class="badge badge-accent" style="font-variant-numeric:tabular-nums;">175 lượt (25 mắt &times; 60p)</span>
                 <div class="seg-group">
                   <button type="button" class="seg-btn active" data-enginemode="cloud_server" onclick="setEngineMode('cloud_server')">API Tiết Kiệm (7L/h)</button>
                   <button type="button" class="seg-btn" data-enginemode="local_sdk" onclick="setEngineMode('local_sdk')">SDK Cục Bộ</button>
@@ -114,7 +114,7 @@
             <div id="step2-cloud-panel">
               <div class="ctrl-row" style="margin-bottom:6px;">
                 <span class="ctrl-lbl">Số mắt:</span>
-                <button type="button" id="btn-cloud-eyes-all" class="num-chip mono active" style="padding:0 9px;" onclick="pickAllCookieEyes()">Theo Cookie (0)</button>
+                <button type="button" id="btn-cloud-eyes-all" class="num-chip active" style="padding:0 9px;font-variant-numeric:tabular-nums;" onclick="pickAllCookieEyes()">Tất cả (0)</button>
                 <button type="button" class="num-chip mono" data-cloudeyes="1" onclick="pickCloudEyes(1)">1</button>
                 <button type="button" class="num-chip mono" data-cloudeyes="5" onclick="pickCloudEyes(5)">5</button>
                 <button type="button" class="num-chip mono" data-cloudeyes="10" onclick="pickCloudEyes(10)">10</button>
@@ -246,10 +246,10 @@
                 </div>
               </div>
               <div class="metric-tile">
-                <div class="metric-lbl"><span>Lượt Vào</span></div>
+                <div class="metric-lbl"><span>Mắt Ban Đầu</span></div>
                 <div class="metric-val-row">
-                  <span id="m-member-cnt" class="metric-val mono">—</span>
-                  <span id="m-member-delta" class="metric-delta zero mono">+0</span>
+                  <span id="m-base-cnt" class="metric-val mono">—</span>
+                  <span id="m-base-time" class="metric-delta zero mono">mốc gốc</span>
                 </div>
               </div>
               <div class="metric-tile">
@@ -270,7 +270,7 @@
 
             <div class="chart-box">
               <div style="display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--ms-muted);margin-bottom:2px;">
-                <span><strong style="color:#EA580C;">&mdash;</strong> CCU &nbsp; <strong style="color:#059669;">&mdash;</strong> Lượt vào</span>
+                <span><strong style="color:#EA580C;">&mdash;</strong> CCU &nbsp; <strong style="color:#059669;">&mdash;</strong> WS giữ</span>
                 <span id="chart-points-lbl" class="mono">0 mốc</span>
               </div>
               <svg id="live-sparkline" width="100%" height="54" viewBox="0 0 360 54" preserveAspectRatio="none">

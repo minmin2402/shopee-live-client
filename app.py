@@ -797,7 +797,7 @@ class LiveClientAppState:
             badge = "ĐÃ KẾT THÚC" if is_term else "ĐANG PHÁT LIVE"
             self.add_log(
                 "ok",
-                f"Phòng #{sid} ({snap['nickname']}) [{badge}] • Mắt API: {vc} • Tổng vào: {mc} • Tim: {lc}",
+                f"Phòng #{sid} ({snap['nickname']}) [{badge}] • Mắt đang xem: {vc} • Tim: {lc}",
             )
         return snap
 
