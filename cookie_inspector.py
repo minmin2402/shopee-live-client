@@ -167,10 +167,10 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
 
     lower_keys = {k.lower() for k in kv.keys()}
     ua_val = get_ci("UA")
-    has_mobile_markers = (
-        "shopee_app_version" in lower_keys
-        or bool(shopee_token)
+    has_true_mobile_auth = (
+        bool(shopee_token)
         or "spc_dh" in lower_keys
+        or "spc_did" in lower_keys
         or ("shopee" in ua_val.lower())
     )
     has_web_markers = (
@@ -178,18 +178,28 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
         or "shopee_webunique_ccd" in lower_keys
         or "ac_cert_d" in lower_keys
         or "spc_sec_si" in lower_keys
+        or "ssr-tz" in lower_keys
+        or "ds" in lower_keys
+        or "_fbp" in lower_keys
+        or "_gcl_au" in lower_keys
+        or any(k.startswith("_ga") for k in lower_keys)
         or (bool(spc_ec) and spc_ec != "-")
     )
+    has_mobile_markers = has_true_mobile_auth or (not has_web_markers and "shopee_app_version" in lower_keys)
+    is_web_only_session = has_web_markers and not has_true_mobile_auth
 
-    if has_mobile_markers:
+    if has_true_mobile_auth or has_mobile_markers:
         source_type = "App Mobile"
     elif has_web_markers:
-        source_type = "Web (Đủ SPC_ST)" if has_spc_st else "Web (Thiếu SPC_ST)"
+        source_type = "Web+ST (Cần App)" if has_spc_st else "Web (Thiếu SPC_ST)"
     else:
         source_type = "Cookie Chuẩn" if has_spc_st else "Thiếu Phiên"
 
+    if is_web_only_session and score > 62:
+        score = 62
+
     structure_score = max(0, min(100, score))
-    ready_for_uid = has_spc_st and has_valid_uid
+    ready_for_uid = has_spc_st and has_valid_uid and not is_web_only_session
 
     if health_state == "dead":
         effective_score = 0
@@ -200,8 +210,10 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
             grade = "Thiếu SPC_ST (Rớt uid=0)"
         elif not has_valid_uid:
             grade = "Thiếu UID (Rớt uid=0)"
+        elif is_web_only_session:
+            grade = "Cookie Web (Khó lên mắt)"
         elif effective_score >= 85:
-            grade = "Chuẩn Live"
+            grade = "Chuẩn Live Mobile"
         else:
             grade = "Đủ Trường Cơ Bản"
 
@@ -210,12 +222,14 @@ def evaluate_cookie(raw_cookie: str, health_state: str = "unchecked") -> Dict[st
         notes.append("Thiếu SPC_ST: Kết nối WS dễ bị 401 và hạ về Guest uid=0.")
     if not has_valid_uid:
         notes.append("Thiếu SPC_U số: Không định danh được UID tài khoản.")
+    if is_web_only_session:
+        notes.append("Cookie Trình duyệt Web (thiếu shopee_token App Mobile): Shopee Live thường không cộng mắt cho phiên Web — hãy dùng Cookie App Mobile!")
     if auto_patched_uid:
         notes.append(f"Đã tự động vá SPC_U={spc_u} từ userid.")
     if not has_spc_f:
         notes.append("Thiếu SPC_F: SDK sẽ tự tạo mã máy mới trong Vault.")
     if not notes:
-        notes.append("Đủ toàn bộ trường quan trọng để giữ UID thật khi xem Live.")
+        notes.append("Chuẩn Cookie App Mobile giữ UID thật & cộng mắt Live.")
 
     return {
         "normalizedCookie": normalized_cookie,

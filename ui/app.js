@@ -59,12 +59,10 @@ function hydrateInputsOnce(cfg) {
   if (!cfg) return;
   document.getElementById('inp-country').value = cfg.country || 'VN';
   document.getElementById('inp-live-target').value = cfg.liveTarget || '';
-  document.getElementById('inp-cloud-eyes').value = cfg.cloudEyes || 25;
+  document.getElementById('inp-cloud-eyes').value = cfg.cloudEyes || 1;
   document.getElementById('inp-cloud-mins').value = cfg.cloudDurationMinutes || 60;
-  document.getElementById('chk-cloud-guest-fill').checked = cfg.allowGuestFill !== false;
   document.getElementById('inp-concurrency').value = cfg.concurrency || 5;
   document.getElementById('inp-watch-sec').value = cfg.watchSeconds || 20;
-  document.getElementById('inp-guest-count').value = cfg.guestCount || 10;
   document.getElementById('sel-mon-interval').value = String(cfg.monitorIntervalSec || 10);
 
   document.getElementById('cfg-api-key').value = cfg.apiKey || '';
@@ -86,7 +84,15 @@ function hydrateInputsOnce(cfg) {
   syncPresetAndChipsUI(cfg);
 }
 
+function getEnabledCookieCount() {
+  if (appState?.summary && typeof appState.summary.enabledAccounts === 'number') {
+    return appState.summary.enabledAccounts;
+  }
+  return (appState?.accounts || []).filter(a => a.enabled).length;
+}
+
 function syncPresetAndChipsUI(cfg) {
+  if (!cfg) return;
   const eng = cfg.engineMode || 'cloud_server';
   document.querySelectorAll('[data-enginemode]').forEach(b => {
     b.classList.toggle('active', b.dataset.enginemode === eng);
@@ -98,13 +104,45 @@ function syncPresetAndChipsUI(cfg) {
     cloudPanel.style.display = eng === 'cloud_server' ? 'block' : 'none';
     localPanel.style.display = eng === 'local_sdk' ? 'block' : 'none';
   }
-  const cEyes = Number(cfg.cloudEyes || 25);
+
+  const enabledCnt = getEnabledCookieCount();
+  const autoAll = cfg.cloudEyesAutoAll !== false;
+  const rawEyes = Number(cfg.cloudEyes || 1);
+  const cEyes = enabledCnt > 0 ? (autoAll ? enabledCnt : Math.max(1, Math.min(enabledCnt, rawEyes))) : 0;
   const cMins = Number(cfg.cloudDurationMinutes || 60);
   const rate = Number(appState?.summary?.cloudSignsPerHour || 7);
   const perEye = Math.max(1, Math.ceil((rate * cMins) / 60.0));
   const totalSigns = cEyes * perEye;
+
+  const inpEyes = document.getElementById('inp-cloud-eyes');
+  if (inpEyes) {
+    if (enabledCnt <= 0) {
+      inpEyes.value = 0;
+      inpEyes.disabled = true;
+      inpEyes.max = 1;
+    } else {
+      inpEyes.disabled = false;
+      inpEyes.max = enabledCnt;
+      if (document.activeElement !== inpEyes) {
+        inpEyes.value = cEyes;
+      }
+    }
+  }
+
+  const btnAll = document.getElementById('btn-cloud-eyes-all');
+  const isAllActive = enabledCnt <= 0 || autoAll || cEyes >= enabledCnt;
+  if (btnAll) {
+    btnAll.textContent = enabledCnt > 0 ? `Tất cả (${enabledCnt})` : 'Theo Cookie (0)';
+    btnAll.classList.toggle('active', isAllActive);
+  }
+
+  const capLbl = document.getElementById('cloud-eyes-cap-lbl');
+  if (capLbl) {
+    capLbl.textContent = enabledCnt > 0 ? `Tối đa ${enabledCnt} mắt (1:1)` : '1 Cookie = 1 mắt';
+  }
+
   if (heroDesc && eng === 'cloud_server') {
-    heroDesc.innerHTML = `<span><strong>Khuyên dùng API Tiết Kiệm:</strong> Server giữ WS liên tục &amp; gói lệnh Shopee chuẩn (<span class="mono">HB_REQ 5s, Aegis</span>) &middot; ${rate} lượt/mắt/giờ.</span>`;
+    heroDesc.innerHTML = `<span><strong>Khuyên dùng API Tiết Kiệm:</strong> Server giữ WS liên tục (<span class="mono">HB_REQ 5s, Aegis</span>) &middot; ${rate} lượt/mắt/giờ &middot; <strong>1 Cookie = 1 mắt (không bù Guest)</strong>.</span>`;
   }
   const cloudModeBtn = document.querySelector('[data-enginemode="cloud_server"]');
   if (cloudModeBtn) {
@@ -116,7 +154,10 @@ function syncPresetAndChipsUI(cfg) {
     el.textContent = `${s}L`;
   });
   document.querySelectorAll('[data-cloudeyes]').forEach(c => {
-    c.classList.toggle('active', Number(c.dataset.cloudeyes) === cEyes);
+    const val = Number(c.dataset.cloudeyes);
+    const over = enabledCnt <= 0 || val > enabledCnt;
+    c.disabled = over;
+    c.classList.toggle('active', !over && !isAllActive && val === cEyes);
   });
   document.querySelectorAll('[data-cloudmins]').forEach(p => {
     p.classList.toggle('active', Number(p.dataset.cloudmins) === cMins);
@@ -124,22 +165,23 @@ function syncPresetAndChipsUI(cfg) {
   const costPill = document.getElementById('cloud-cost-pill');
   if (costPill) {
     costPill.style.display = eng === 'cloud_server' ? 'inline-flex' : 'none';
-    costPill.textContent = `${totalSigns.toLocaleString('vi-VN')} lượt (${cEyes} mắt × ${cMins}p)`;
+    costPill.textContent = enabledCnt > 0
+      ? `${totalSigns.toLocaleString('vi-VN')} lượt (${cEyes} mắt × ${cMins}p)`
+      : '0 lượt (Cần thêm Cookie · 1:1)';
   }
 
   const th = Number(cfg.concurrency || 5);
   document.querySelectorAll('[data-threads]').forEach(c => {
     c.classList.toggle('active', Number(c.dataset.threads) === th);
   });
-  const rm = cfg.runMode || 'single_pass';
+  const rm = cfg.runMode === 'continuous_loop' ? 'continuous_loop' : 'single_pass';
   document.querySelectorAll('[data-runmode]').forEach(b => {
     b.classList.toggle('active', b.dataset.runmode === rm);
   });
-  document.getElementById('guest-count-wrap').style.display = rm === 'guest_batch' ? 'inline-flex' : 'none';
 
   const preset = cfg.presetCode || 'safe_20s';
   const selPreset = document.getElementById('sel-local-preset');
-  if (selPreset && preset !== 'custom') {
+  if (selPreset && preset !== 'custom' && preset !== 'guest_fast') {
     selPreset.value = preset;
   }
 }
@@ -149,9 +191,11 @@ function applyStateSnapshot(snap, incrementalLogs = false) {
   if (!configHydrated) {
     hydrateInputsOnce(snap.config);
     configHydrated = true;
+  } else {
+    syncPresetAndChipsUI(snap.config);
   }
 
-  document.getElementById('hdr-sdk-ver').textContent = `SDK ${snap.sdkVersion || 'v2.4.0'}`;
+  document.getElementById('hdr-sdk-ver').textContent = `SDK ${snap.sdkVersion || 'v2.4.1'}`;
   document.getElementById('nav-acc-count').textContent = snap.summary.totalAccounts;
 
   // Header Key badge
@@ -364,7 +408,7 @@ function renderAccountTables() {
   // Mini table (Tab 1)
   const miniBody = document.getElementById('mini-acc-tbody');
   if (!all.length) {
-    miniBody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--ms-muted);">Chưa có tài khoản Cookie nào. Bấm <strong>+ Thêm Cookie &amp; Proxy</strong> để nạp và chấm điểm tự động (hoặc chọn Chế độ Guest ở Bước 2).</td></tr>`;
+    miniBody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--ms-muted);">Chưa có tài khoản Cookie nào. Bấm <strong>+ Thêm</strong> để nạp danh sách Cookie &amp; Proxy (1 Cookie = 1 mắt xem thật, không bù Guest).</td></tr>`;
   } else {
     miniBody.innerHTML = all.map((acc, i) => {
       const checked = selectedIds.has(acc.id) ? 'checked' : '';
@@ -455,15 +499,16 @@ function renderLogs(logs, replaceAll = false) {
 
 /* ================= USER ACTIONS ================= */
 async function saveQuickConfig(extra = {}) {
+  const enabledCnt = getEnabledCookieCount();
+  const rawEyes = Number(document.getElementById('inp-cloud-eyes').value || 1);
+  const clampedEyes = enabledCnt > 0 ? Math.max(1, Math.min(enabledCnt, rawEyes)) : 1;
   const payload = {
     country: document.getElementById('inp-country').value,
     liveTarget: document.getElementById('inp-live-target').value.trim(),
-    cloudEyes: Number(document.getElementById('inp-cloud-eyes').value || 25),
+    cloudEyes: clampedEyes,
     cloudDurationMinutes: Number(document.getElementById('inp-cloud-mins').value || 60),
-    allowGuestFill: document.getElementById('chk-cloud-guest-fill').checked,
     concurrency: Number(document.getElementById('inp-concurrency').value || 5),
     watchSeconds: Number(document.getElementById('inp-watch-sec').value || 20),
-    guestCount: Number(document.getElementById('inp-guest-count').value || 10),
     ...extra
   };
   const res = await apiCall('/api/config', 'POST', payload);
@@ -475,9 +520,31 @@ function setEngineMode(mode) {
   saveQuickConfig({ engineMode: mode });
 }
 
+function pickAllCookieEyes() {
+  const enabledCnt = getEnabledCookieCount();
+  const inp = document.getElementById('inp-cloud-eyes');
+  if (inp && enabledCnt > 0) inp.value = enabledCnt;
+  saveQuickConfig({ cloudEyes: Math.max(1, enabledCnt), cloudEyesAutoAll: true });
+}
+
 function pickCloudEyes(n) {
-  document.getElementById('inp-cloud-eyes').value = n;
-  saveQuickConfig({ cloudEyes: n });
+  const enabledCnt = getEnabledCookieCount();
+  if (enabledCnt <= 0) return;
+  const clamped = Math.max(1, Math.min(enabledCnt, Number(n || 1)));
+  document.getElementById('inp-cloud-eyes').value = clamped;
+  saveQuickConfig({ cloudEyes: clamped, cloudEyesAutoAll: clamped >= enabledCnt });
+}
+
+function onManualCloudEyesChange() {
+  const enabledCnt = getEnabledCookieCount();
+  const inp = document.getElementById('inp-cloud-eyes');
+  if (enabledCnt <= 0) {
+    if (inp) inp.value = 0;
+    return;
+  }
+  const clamped = Math.max(1, Math.min(enabledCnt, Number(inp.value || 1)));
+  if (inp) inp.value = clamped;
+  saveQuickConfig({ cloudEyes: clamped, cloudEyesAutoAll: clamped >= enabledCnt });
 }
 
 function pickCloudDuration(mins) {
@@ -491,7 +558,7 @@ function pickThreads(n) {
 }
 
 function setRunMode(mode) {
-  saveQuickConfig({ runMode: mode });
+  saveQuickConfig({ runMode: mode === 'continuous_loop' ? 'continuous_loop' : 'single_pass' });
 }
 
 function applyPreset(code) {
@@ -500,8 +567,7 @@ function applyPreset(code) {
     steady_35s: { presetCode: 'steady_35s', watchSeconds: 35, simulateWait: true, sendExit: true, sendLike: false, bypassStreamProxy: true, runMode: 'single_pass' },
     hold_no_exit: { presetCode: 'hold_no_exit', watchSeconds: 60, simulateWait: true, sendExit: false, sendLike: false, bypassStreamProxy: true, runMode: 'single_pass' },
     loop_ccu: { presetCode: 'loop_ccu', watchSeconds: 30, simulateWait: true, sendExit: false, sendLike: false, bypassStreamProxy: true, runMode: 'continuous_loop' },
-    with_likes: { presetCode: 'with_likes', watchSeconds: 25, simulateWait: true, sendExit: true, sendLike: true, bypassStreamProxy: true, runMode: 'single_pass' },
-    guest_fast: { presetCode: 'guest_fast', watchSeconds: 20, simulateWait: true, sendExit: true, sendLike: false, bypassStreamProxy: true, runMode: 'guest_batch' }
+    with_likes: { presetCode: 'with_likes', watchSeconds: 25, simulateWait: true, sendExit: true, sendLike: true, bypassStreamProxy: true, runMode: 'single_pass' }
   };
   const p = presets[code] || presets.safe_20s;
   document.getElementById('inp-watch-sec').value = p.watchSeconds;
@@ -545,15 +611,20 @@ async function changeMonitorInterval(val) {
 
 async function onToggleRun() {
   try {
+    const enabledCnt = getEnabledCookieCount();
+    if (!appState?.summary?.isRunning && enabledCnt <= 0) {
+      alert('Chưa có Cookie nào đang bật. Vui lòng bấm "+ Thêm" để nạp Cookie trước (bao nhiêu Cookie chạy tối đa bấy nhiêu mắt, không bù Guest).');
+      return;
+    }
+    const rawEyes = Number(document.getElementById('inp-cloud-eyes').value || enabledCnt || 1);
+    const clampedEyes = enabledCnt > 0 ? Math.max(1, Math.min(enabledCnt, rawEyes)) : 1;
     const payload = {
       country: document.getElementById('inp-country').value,
       liveTarget: document.getElementById('inp-live-target').value.trim(),
-      cloudEyes: Number(document.getElementById('inp-cloud-eyes').value || 25),
+      cloudEyes: clampedEyes,
       cloudDurationMinutes: Number(document.getElementById('inp-cloud-mins').value || 60),
-      allowGuestFill: document.getElementById('chk-cloud-guest-fill').checked,
       concurrency: Number(document.getElementById('inp-concurrency').value || 5),
-      watchSeconds: Number(document.getElementById('inp-watch-sec').value || 20),
-      guestCount: Number(document.getElementById('inp-guest-count').value || 10)
+      watchSeconds: Number(document.getElementById('inp-watch-sec').value || 20)
     };
     const res = await apiCall('/api/run/toggle', 'POST', payload);
     applyStateSnapshot(res.data, false);

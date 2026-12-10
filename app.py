@@ -45,9 +45,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "apiKey": "",
     "signerUrl": "https://vip-sign.minmintool.site",
     "engineMode": "cloud_server",   # cloud_server ("API Tiết Kiệm" 7 signs/eye/hour) | local_sdk (minsign_sdk.dll)
-    "cloudEyes": 25,
+    "cloudEyes": 1,
+    "cloudEyesAutoAll": True,       # Tự đồng bộ Số mắt = Số Cookie đang bật (1 Cookie = 1 mắt, không bù Guest)
     "cloudDurationMinutes": 60,
-    "allowGuestFill": True,
+    "allowGuestFill": False,
     "country": "VN",
     "liveTarget": "",
     "concurrency": 5,
@@ -62,8 +63,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "likeCount": 2,
     "bypassStreamProxy": True,
     "streamLiteMode": True,
-    "runMode": "single_pass",       # single_pass | continuous_loop | guest_batch
-    "guestCount": 10,
+    "runMode": "single_pass",       # single_pass | continuous_loop (1 Cookie = 1 mắt, bỏ guest_batch)
     "proxyMode": "per_account",     # per_account | group_n | shared_pool | direct
     "accountsPerProxy": 3,
     "monitorIntervalSec": 10,
@@ -194,8 +194,26 @@ class LiveClientAppState:
                             acc["runSummary"] = "Chờ chạy"
                             hydrated.append(acc)
                     self.accounts = hydrated
+            self.config["allowGuestFill"] = False
+            if self.config.get("runMode") == "guest_batch":
+                self.config["runMode"] = "single_pass"
+            if self.config.get("presetCode") == "guest_fast":
+                self.config["presetCode"] = "safe_20s"
+            self._sync_cloud_eyes_locked()
         except Exception as exc:
             self.add_log("warn", f"Bỏ qua dữ liệu cấu hình cũ không hợp lệ: {exc}")
+
+    def _sync_cloud_eyes_locked(self, force_all: bool = False) -> None:
+        enabled_cnt = sum(1 for a in self.accounts if a.get("enabled", True))
+        if force_all:
+            self.config["cloudEyesAutoAll"] = True
+        auto_all = bool(self.config.get("cloudEyesAutoAll", True))
+        cur_eyes = int(self.config.get("cloudEyes") or 1)
+        if enabled_cnt <= 0:
+            self.config["cloudEyes"] = 1
+        elif auto_all or cur_eyes > enabled_cnt or cur_eyes <= 0:
+            self.config["cloudEyes"] = enabled_cnt
+            self.config["cloudEyesAutoAll"] = True
 
     def _save_config_locked(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -350,7 +368,6 @@ class LiveClientAppState:
                 "concurrency": (1, 100),
                 "watchSeconds": (5, 3600),
                 "likeCount": (1, 20),
-                "guestCount": (1, 500),
                 "accountsPerProxy": (1, 500),
                 "monitorIntervalSec": (3, 120),
             }
@@ -362,7 +379,7 @@ class LiveClientAppState:
                         pass
 
             bool_keys = (
-                "allowGuestFill",
+                "cloudEyesAutoAll",
                 "simulateWait",
                 "connectWs",
                 "pullStream",
@@ -375,6 +392,20 @@ class LiveClientAppState:
             for k in bool_keys:
                 if k in patch and patch[k] is not None:
                     self.config[k] = bool(patch[k])
+
+            self.config["allowGuestFill"] = False
+            if self.config.get("runMode") == "guest_batch":
+                self.config["runMode"] = "single_pass"
+
+            enabled_cnt = sum(1 for a in self.accounts if a.get("enabled", True))
+            if patch.get("cloudEyesAutoAll") is True:
+                self._sync_cloud_eyes_locked(force_all=True)
+            elif "cloudEyes" in patch and patch["cloudEyes"] is not None and enabled_cnt > 0:
+                clamped = max(1, min(enabled_cnt, int(self.config.get("cloudEyes") or enabled_cnt)))
+                self.config["cloudEyes"] = clamped
+                self.config["cloudEyesAutoAll"] = (clamped >= enabled_cnt)
+            else:
+                self._sync_cloud_eyes_locked()
 
             if "proxyPoolText" in patch and patch["proxyPoolText"] is not None:
                 self.config["proxyPool"] = split_clean_lines(str(patch["proxyPoolText"]))
@@ -415,6 +446,30 @@ class LiveClientAppState:
         n_per = max(1, min(500, int(accounts_per_proxy or 3)))
         imported: List[Dict[str, Any]] = []
 
+        def _looks_like_cookie_seg(seg: str) -> bool:
+            s = (seg or "").strip()
+            if not s:
+                return False
+            if s.startswith("[") or s.startswith("{"):
+                return True
+            low = s.lower()
+            return any(
+                tok in low
+                for tok in ("spc_st=", "spc_f=", "spc_u=", "shopee_token=", "csrftoken=", "userid=")
+            ) or (";" in s and "=" in s)
+
+        def _looks_like_proxy_seg(seg: str) -> bool:
+            s = (seg or "").strip()
+            if not s or ";" in s or _looks_like_cookie_seg(s):
+                return False
+            low = s.lower()
+            if low.startswith(("http://", "https://", "socks5://", "socks4://")):
+                return True
+            cparts = s.split(":")
+            if 2 <= len(cparts) <= 4 and "=" not in s:
+                return cparts[1].isdigit() and 2 <= len(cparts[1]) <= 5
+            return False
+
         for line in raw_entries:
             label = ""
             cookie_part = line
@@ -422,13 +477,23 @@ class LiveClientAppState:
 
             if not line.startswith("[") and not line.startswith("{") and "|" in line:
                 parts = [p.strip() for p in line.split("|")]
-                if len(parts) >= 3:
-                    label, cookie_part, inline_proxy = parts[0], parts[1], parts[2]
-                elif len(parts) == 2:
-                    if "=" in parts[0] and ";" not in parts[1]:
-                        cookie_part, inline_proxy = parts[0], parts[1]
-                    else:
-                        label, cookie_part = parts[0], parts[1]
+                ck_idx = next((i for i, p in enumerate(parts) if _looks_like_cookie_seg(p)), -1)
+                px_idx = next(
+                    (i for i in range(len(parts) - 1, -1, -1) if i != ck_idx and _looks_like_proxy_seg(parts[i])),
+                    -1,
+                )
+                if ck_idx >= 0:
+                    cookie_part = parts[ck_idx]
+                    if px_idx >= 0:
+                        inline_proxy = parts[px_idx]
+                    for i, p in enumerate(parts):
+                        if i not in (ck_idx, px_idx) and p:
+                            label = p
+                            break
+                elif len(parts) == 2 and _looks_like_proxy_seg(parts[1]):
+                    cookie_part, inline_proxy = parts[0], parts[1]
+                elif len(parts) >= 2:
+                    label, cookie_part = parts[0], parts[-1]
 
             if not cookie_part:
                 continue
@@ -475,6 +540,7 @@ class LiveClientAppState:
                     else:
                         self.accounts.append(item)
 
+            self._sync_cloud_eyes_locked(force_all=True)
             self._save_config_locked()
             self._save_accounts_locked()
 
@@ -536,6 +602,8 @@ class LiveClientAppState:
                 target["healthState"] = "unchecked"
                 refreshed = self._hydrate_account_dict(target)
                 target.update(refreshed)
+            self._sync_cloud_eyes_locked()
+            self._save_config_locked()
             self._save_accounts_locked()
 
     def delete_accounts(self, ids: Optional[List[str]], filter_mode: str = "selected") -> int:
@@ -549,6 +617,8 @@ class LiveClientAppState:
                 id_set = set(ids or [])
                 self.accounts = [a for a in self.accounts if a["id"] not in id_set]
             removed = before - len(self.accounts)
+            self._sync_cloud_eyes_locked()
+            self._save_config_locked()
             self._save_accounts_locked()
         if removed > 0:
             self.add_log("info", f"Đã xóa {removed} tài khoản khỏi bảng.")
@@ -782,14 +852,14 @@ class LiveClientAppState:
                 raise ValueError("Vui lòng điền mã X-API-Key trước khi chạy.")
 
             is_cloud = str(self.config.get("engineMode") or "cloud_server") == "cloud_server"
-            guest_mode = self.config.get("runMode") == "guest_batch"
             enabled_accs = [a for a in self.accounts if a["enabled"]]
-            if not is_cloud and not guest_mode and not enabled_accs:
-                raise ValueError("Chưa có tài khoản Cookie nào đang bật. Hãy thêm Cookie ở Bước 3 hoặc chọn chế độ Guest.")
+            if not enabled_accs:
+                raise ValueError("Chưa có Cookie nào đang bật. Mỗi mắt xem bắt buộc 1 Cookie riêng (bao nhiêu Cookie chạy tối đa bấy nhiêu mắt, không bù Guest).")
             if is_cloud:
                 has_px = bool(self.config.get("proxyPool")) or any(bool(a.get("proxy")) for a in enabled_accs)
                 if not has_px:
-                    raise ValueError("Chế độ Cloud Server bắt buộc có ít nhất 1 Proxy (thêm ở Kho Proxy Tab 3 hoặc gán Proxy cho Cookie ở Bước 3).")
+                    raise ValueError("Chế độ Cloud Server bắt buộc có ít nhất 1 Proxy (thêm ở Kho Proxy Tab 3 hoặc gán Proxy cho Cookie).")
+                self._sync_cloud_eyes_locked()
 
             self.is_running = True
             self.is_paused = False
@@ -875,20 +945,31 @@ class LiveClientAppState:
 
             cli = self.get_sdk_client()
             p_mode = "shared_pool" if cfg.get("proxyMode") == "direct" else str(cfg.get("proxyMode") or "per_account")
-            v_cnt = int(cfg.get("cloudEyes") or 25)
+            if not cookie_lines:
+                raise RuntimeError("Không có Cookie nào đang bật để chạy mắt Live.")
+            raw_eyes = int(cfg.get("cloudEyes") or len(cookie_lines))
+            v_cnt = max(1, min(len(cookie_lines), len(cookie_lines) if cfg.get("cloudEyesAutoAll", True) else raw_eyes))
+            selected_cookies = cookie_lines[:v_cnt]
             d_mins = int(cfg.get("cloudDurationMinutes") or 60)
 
-            self.add_log("info", f"Đang gọi API Tiết Kiệm (start_eco_live_buff): {v_cnt} mắt × {d_mins} phút...")
+            web_only_cnt = sum(1 for a in enabled_accs[:v_cnt] if "Web+ST" in str(a.get("sourceType") or ""))
+            if web_only_cnt > 0:
+                self.add_log(
+                    "warn",
+                    f"Cảnh báo: Có {web_only_cnt}/{v_cnt} Cookie là phiên Trình duyệt Web (thiếu shopee_token App Mobile) — Shopee Live thường không cộng mắt cho Cookie Web, khuyên dùng Cookie App Mobile!",
+                )
+
+            self.add_log("info", f"Đang gọi API Tiết Kiệm (start_eco_live_buff): {v_cnt} mắt ({v_cnt}/{len(cookie_lines)} Cookie, 1:1 không bù Guest) × {d_mins} phút...")
             eco_data = cli.start_eco_live_buff(
                 live_url=str(cfg.get("liveTarget") or "").strip(),
                 country=str(cfg.get("country") or "VN"),
                 viewer_count=v_cnt,
                 duration_minutes=d_mins,
-                cookies=cookie_lines,
+                cookies=selected_cookies,
                 proxies=list(cfg.get("proxyPool") or []),
                 proxy_mode=p_mode,
                 accounts_per_proxy=int(cfg.get("accountsPerProxy") or 3),
-                allow_guest_fill=bool(cfg.get("allowGuestFill", True)),
+                allow_guest_fill=False,
                 send_like=bool(cfg.get("sendLike", False)),
             )
             job = (eco_data.get("job") if isinstance(eco_data, dict) else None) or {}
@@ -1010,21 +1091,15 @@ class LiveClientAppState:
                     cfg = dict(self.config)
                     enabled_accs = [a for a in self.accounts if a["enabled"]]
 
-                guest_mode = cfg.get("runMode") == "guest_batch"
                 workers = max(1, min(100, int(cfg.get("concurrency") or 5)))
 
-                if guest_mode:
-                    total_guests = max(1, min(500, int(cfg.get("guestCount") or 10)))
-                    self.add_log("info", f"[Đợt {round_num}] Chạy {total_guests} lượt Guest vãng lai ({workers} luồng, giữ {cfg['watchSeconds']}s)...")
-                    items = [(i, None) for i in range(total_guests)]
-                else:
-                    if not enabled_accs:
-                        break
-                    self.add_log(
-                        "info",
-                        f"[Đợt {round_num}] Khởi chạy {len(enabled_accs)} tài khoản ({workers} luồng • giữ {cfg['watchSeconds']}s • simulateWait={cfg['simulateWait']})...",
-                    )
-                    items = list(enumerate(enabled_accs))
+                if not enabled_accs:
+                    break
+                self.add_log(
+                    "info",
+                    f"[Đợt {round_num}] Khởi chạy {len(enabled_accs)} tài khoản ({workers} luồng • giữ {cfg['watchSeconds']}s • 1 Cookie = 1 mắt)...",
+                )
+                items = list(enumerate(enabled_accs))
 
                 with ThreadPoolExecutor(max_workers=workers) as pool:
                     futures = [pool.submit(self._execute_single_slot, cli, cfg, idx, acc, workers) for idx, acc in items]

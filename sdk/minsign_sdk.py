@@ -1680,7 +1680,7 @@ class MinSignClient:
         self,
         live_url: str = "",
         session_id: str = "",
-        viewer_count: int = 25,
+        viewer_count: int = 0,
         duration_minutes: int = 60,
         country: str = "VN",
         cookie: str = "",
@@ -1691,7 +1691,7 @@ class MinSignClient:
         proxies_text: str = "",
         proxy_mode: str = "per_account",
         accounts_per_proxy: int = 3,
-        allow_guest_fill: Optional[bool] = None,
+        allow_guest_fill: Optional[bool] = False,
         send_like: bool = False,
         pull_initial_stream: bool = True,
         wait_until_done: bool = False,
@@ -1699,13 +1699,13 @@ class MinSignClient:
     ) -> Dict[str, Any]:
         """Start an Eco Cloud Shopee Live Viewer Pool job (fixed 7 signs / 1 eye / 60 minutes).
 
-        Recommended over local WebSocket holding because our Cloud Server continuously maintains
-        Shopee's persistent WebSocket + 5s Wire Protobuf HB_REQ + Aegis + SZTracker packets via your Proxy & Cookie.
+        Strict 1 Cookie = 1 Viewer rule (no Guest padding): omit viewer_count (or pass 0) to run all
+        provided cookies, or pass viewer_count <= len(cookies).
         """
         payload: Dict[str, Any] = {
             "liveUrl": live_url,
             "sessionId": str(session_id or ""),
-            "viewerCount": int(viewer_count or 25),
+            "viewerCount": int(viewer_count or 0),
             "durationMinutes": int(duration_minutes or 60),
             "country": country,
             "cookie": cookie,
@@ -1716,13 +1716,12 @@ class MinSignClient:
             "proxiesText": proxies_text,
             "proxyMode": proxy_mode,
             "accountsPerProxy": int(accounts_per_proxy or 3),
+            "allowGuestFill": False,
             "sendLike": bool(send_like),
             "pullInitialStream": bool(pull_initial_stream),
             "waitUntilDone": bool(wait_until_done),
             "pollIntervalMs": int(poll_interval_ms or 4000),
         }
-        if allow_guest_fill is not None:
-            payload["allowGuestFill"] = bool(allow_guest_fill)
         return self._call_export(
             "MinSign_StartEcoLiveBuff",
             "start_eco_live_buff",

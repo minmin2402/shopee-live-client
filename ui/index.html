@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MinShopee Live Studio — SDK v2.4.0</title>
+  <title>MinShopee Live Studio — SDK v2.4.1</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -110,21 +110,19 @@
 
             <div class="divider-line"></div>
 
-            <!-- CHẾ ĐỘ A: API TIẾT KIỆM CLOUD (7 LƯỢT / MẮT / GIỜ) -->
+            <!-- CHẾ ĐỘ A: API TIẾT KIỆM CLOUD (7 LƯỢT / MẮT / GIỜ — 1 COOKIE = 1 MẮT) -->
             <div id="step2-cloud-panel">
               <div class="ctrl-row" style="margin-bottom:6px;">
                 <span class="ctrl-lbl">Số mắt:</span>
+                <button type="button" id="btn-cloud-eyes-all" class="num-chip mono active" style="padding:0 9px;" onclick="pickAllCookieEyes()">Theo Cookie (0)</button>
+                <button type="button" class="num-chip mono" data-cloudeyes="1" onclick="pickCloudEyes(1)">1</button>
+                <button type="button" class="num-chip mono" data-cloudeyes="5" onclick="pickCloudEyes(5)">5</button>
                 <button type="button" class="num-chip mono" data-cloudeyes="10" onclick="pickCloudEyes(10)">10</button>
-                <button type="button" class="num-chip mono active" data-cloudeyes="25" onclick="pickCloudEyes(25)">25</button>
+                <button type="button" class="num-chip mono" data-cloudeyes="25" onclick="pickCloudEyes(25)">25</button>
                 <button type="button" class="num-chip mono" data-cloudeyes="50" onclick="pickCloudEyes(50)">50</button>
                 <button type="button" class="num-chip mono" data-cloudeyes="100" onclick="pickCloudEyes(100)">100</button>
-                <button type="button" class="num-chip mono" data-cloudeyes="200" onclick="pickCloudEyes(200)">200</button>
-                <button type="button" class="num-chip mono" data-cloudeyes="500" onclick="pickCloudEyes(500)">500</button>
-                <input type="number" id="inp-cloud-eyes" class="input mono" style="width:62px;height:25px;font-weight:700;" min="1" max="500" value="25" onchange="saveQuickConfig()">
-                <label class="chk-inline" style="margin-left:6px;">
-                  <input type="checkbox" id="chk-cloud-guest-fill" checked onchange="saveQuickConfig()">
-                  <span>Bù Guest nếu thiếu Cookie</span>
-                </label>
+                <input type="number" id="inp-cloud-eyes" class="input mono" style="width:58px;height:25px;font-weight:700;" min="1" max="500" value="1" onchange="onManualCloudEyesChange()">
+                <span id="cloud-eyes-cap-lbl" style="font-size:10.75px;color:var(--ms-text-sec);font-weight:600;margin-left:3px;white-space:nowrap;">1 Cookie = 1 mắt</span>
               </div>
 
               <div class="ctrl-row">
@@ -155,14 +153,13 @@
               </div>
             </div>
 
-            <!-- CHẾ ĐỘ B: SDK CỤC BỘ (DLL) — GỌN 1 HÀNG -->
+            <!-- CHẾ ĐỘ B: SDK CỤC BỘ (DLL) — GỌN 1 HÀNG (1 COOKIE = 1 MẮT) -->
             <div id="step2-local-panel" style="display:none;">
               <div class="ctrl-row">
                 <span class="ctrl-lbl">Kịch bản:</span>
                 <div class="seg-group">
                   <button type="button" class="seg-btn active" data-runmode="single_pass" onclick="setRunMode('single_pass')">1 Vòng</button>
                   <button type="button" class="seg-btn" data-runmode="continuous_loop" onclick="setRunMode('continuous_loop')">Lặp CCU</button>
-                  <button type="button" class="seg-btn" data-runmode="guest_batch" onclick="setRunMode('guest_batch')">Guest</button>
                 </div>
 
                 <span style="font-size:11.25px;color:var(--ms-text-sec);font-weight:700;margin-left:4px;">Luồng:</span>
@@ -171,18 +168,12 @@
                 <span style="font-size:11.25px;color:var(--ms-text-sec);font-weight:700;">Giữ (s):</span>
                 <input type="number" id="inp-watch-sec" class="input mono" style="width:58px;height:26px;font-weight:700;" min="5" max="600" value="20" onchange="saveQuickConfig()">
 
-                <div id="guest-count-wrap" style="display:none;align-items:center;gap:4px;">
-                  <span style="font-size:11.25px;color:var(--ms-accent);font-weight:700;">SL Guest:</span>
-                  <input type="number" id="inp-guest-count" class="input mono" style="width:58px;height:26px;font-weight:700;" min="1" max="500" value="10" onchange="saveQuickConfig()">
-                </div>
-
                 <select id="sel-local-preset" class="select" style="height:26px;flex:1;min-width:155px;" onchange="applyPreset(this.value)">
                   <option value="safe_20s">Preset: Chuẩn 20s (WS + Split-Tunnel)</option>
                   <option value="steady_35s">Preset: Giữ ổn định 35s</option>
                   <option value="hold_no_exit">Preset: Neo sâu 60s (Không /exit)</option>
                   <option value="loop_ccu">Preset: Lặp giữ CCU liên tục</option>
                   <option value="with_likes">Preset: Xem + Thả tim (25s)</option>
-                  <option value="guest_fast">Preset: Guest vãng lai</option>
                 </select>
               </div>
             </div>
@@ -273,7 +264,7 @@
             <div class="mini-stat-strip">
               <div class="mini-stat"><span class="mini-stat-lbl">OK</span><span id="m-run-ok" class="mini-stat-num mono" style="color:var(--ms-emerald);">0</span></div>
               <div class="mini-stat"><span class="mini-stat-lbl">UID</span><span id="m-run-uid-real" class="mini-stat-num mono" style="color:var(--ms-accent);">0</span></div>
-              <div class="mini-stat"><span class="mini-stat-lbl">Guest</span><span id="m-run-uid0" class="mini-stat-num mono" style="color:var(--ms-amber);">0</span></div>
+              <div class="mini-stat" title="Cookie hết hạn/lỗi SPC_ST bị Shopee hạ về uid=0"><span class="mini-stat-lbl">Rớt UID0</span><span id="m-run-uid0" class="mini-stat-num mono" style="color:var(--ms-amber);">0</span></div>
               <div class="mini-stat"><span class="mini-stat-lbl">Lỗi</span><span id="m-run-fail" class="mini-stat-num mono" style="color:var(--ms-danger);">0</span></div>
             </div>
 

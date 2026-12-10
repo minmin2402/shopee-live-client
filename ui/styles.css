@@ -494,6 +494,13 @@ html, body {
   font-weight: 700;
 }
 
+.num-chip:disabled, .dur-pill:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+  pointer-events: none;
+  background: var(--ms-subtle);
+}
+
 .dur-pill .dur-cost {
   font-size: 10.25px;
   opacity: 0.82;

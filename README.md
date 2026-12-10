@@ -1,6 +1,6 @@
 # MinShopee Live Studio — Desktop SDK Client & Account Inspector
 
-Ứng dụng Desktop giao diện trực quan (Python + PyWebView + Native C-ABI `minsign_sdk.dll` v2.4.0) dùng để kiểm thử và vận hành phiên **Shopee Live**, tích hợp sẵn **API Tiết Kiệm (`start_eco_live_buff` — 7 lượt ký / 1 mắt / 1 tiếng)**, quản lý tài khoản Cookie, chấm điểm cấu trúc trường Cookie (`0–100đ`), phân bổ Proxy linh hoạt (`1:1` hoặc `N Acc : 1 Proxy`) và theo dõi chỉ số phòng Live theo thời gian thực trên 8 quốc gia (`VN, TH, ID, PH, MY, SG, TW, BR`).
+Ứng dụng Desktop giao diện trực quan (Python + PyWebView + Native C-ABI `minsign_sdk.dll` v2.4.1) dùng để kiểm thử và vận hành phiên **Shopee Live**, tích hợp sẵn **API Tiết Kiệm (`start_eco_live_buff` — 7 lượt ký / 1 mắt / 1 tiếng · khóa chuẩn 1 Cookie = 1 mắt, không bù Guest)**, quản lý tài khoản Cookie, chấm điểm cấu trúc trường Cookie (`0–100đ`), phân bổ Proxy linh hoạt (`1:1` hoặc `N Acc : 1 Proxy`) và theo dõi chỉ số phòng Live theo thời gian thực trên 8 quốc gia (`VN, TH, ID, PH, MY, SG, TW, BR`).
 
 > **Yêu cầu xác thực:** Công cụ sử dụng nhân ký đám mây chính thức của **MinSign**. Để thực thi các tác vụ gọi API Shopee hoặc kết nối phòng Live, bạn cần nhập mã **`X-API-Key`** hợp lệ lấy tại:
 > - Cổng quản lý & lấy Key: [https://vip-sign.minmintool.site](https://vip-sign.minmintool.site)
@@ -32,9 +32,10 @@
      - **Mắt xem API (`viewerCount`)**, **Tổng lượt vào phòng (`memberCnt`)**, **Lượt thả tim (`likeCnt`)** cùng độ chênh lệch **`+Δ`** so với mốc gốc ban đầu.
      - Biểu đồ đường (SVG Sparkline) trực quan hóa biến thiên mắt xem và lượt vào theo thời gian thực.
 
-4. **Hai Chế độ Thực thi Linh hoạt (`API Tiết Kiệm 7 Lượt Ký/Mắt/Giờ` & `SDK Cục Bộ DLL`)**
+4. **Hai Chế độ Thực thi Linh hoạt (`API Tiết Kiệm 7 Lượt Ký/Mắt/Giờ` & `SDK Cục Bộ DLL` — Chuẩn 1 Cookie = 1 Mắt)**
+   - **Nguyên tắc 1 Cookie = 1 Mắt (Không bù Guest):** Shopee Live không cộng mắt đối với phiên Guest (`uid=0`). Công cụ tự động đồng bộ và giới hạn số mắt chạy đúng bằng số lượng Cookie đang bật (bao nhiêu Cookie chạy tối đa bấy nhiêu mắt) để không bao giờ tốn lượt ký vào slot Guest vô ích.
    - **API Tiết Kiệm (`start_eco_live_buff` / `/api/v1/live-buff/*` — Mặc định khuyên dùng)**: Do cơ chế đếm mắt xem của Shopee Live đòi hỏi giữ kết nối WebSocket liên tục không đứt quãng kèm chuỗi lệnh nhị phân chuẩn (`HB_REQ 5s, Aegis, SZTracker`), chế độ **API Tiết Kiệm** gửi Cookie & Proxy lên máy chủ MinSign để duy trì kết nối liên tục suốt 30–240 phút với chi phí trọn gói cố định chỉ **7 lượt ký / 1 mắt / 60 phút** (`30 phút = 4 lượt/mắt`, `60 phút = 7 lượt/mắt`, `120 phút = 14 lượt/mắt`), tối đa **500 mắt đồng thời**, tự động nối lại miễn phí nếu rớt mạng và hoàn 100% lượt nếu phòng Live đã tắt.
-   - **Chế độ SDK Cục bộ (`buff_live_view` SDK v2.4.0)**: Chạy trực tiếp từ máy tính qua `minsign_sdk.dll` với đầy đủ các Preset giữ WS an toàn, lặp CCU hoặc Guest vãng lai, thống kê minh bạch từng tài khoản giữ UID thật hay rớt `uid=0`.
+   - **Chế độ SDK Cục bộ (`buff_live_view` SDK v2.4.1)**: Chạy trực tiếp từ máy tính qua `minsign_sdk.dll` với các Preset giữ WS an toàn và lặp giữ CCU theo danh sách Cookie đang bật, thống kê minh bạch từng tài khoản giữ UID thật hay bị hạ về `uid=0`.
 
 ---
 
